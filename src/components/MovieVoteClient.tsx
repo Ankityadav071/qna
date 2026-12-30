@@ -188,7 +188,10 @@ export function MovieVoteClient({
               · @{username}
             </p>
             {countdown && status === "active" ? (
-              <span className="inline-flex items-center rounded-full bg-danger-bg px-2 py-0.5 text-[0.6875rem] font-extrabold text-danger">
+              <span
+                suppressHydrationWarning
+                className="inline-flex items-center rounded-full bg-danger-bg px-2 py-0.5 text-[0.6875rem] font-extrabold text-danger"
+              >
                 ⏱ {countdown}
               </span>
             ) : null}

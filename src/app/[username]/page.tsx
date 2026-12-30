@@ -20,9 +20,21 @@ export async function generateMetadata({
 }: SendPageProps): Promise<Metadata> {
   const { username } = await params;
   const clean = normalizeUsername(username);
+  const title = `@${clean} — Ask & Vote on ${BRAND_NAME}`;
+  const description = `Send an anonymous note, vote in movie battles, or view @${clean}’s tier lists.`;
   return {
-    title: `@${clean} — Ask & Vote on ${BRAND_NAME}`,
-    description: `Send an anonymous note, vote in movie battles, or view @${clean}’s tier lists.`,
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+    },
   };
 }
 

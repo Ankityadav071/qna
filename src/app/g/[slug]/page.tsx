@@ -14,10 +14,65 @@ interface GamePageProps {
   params: Promise<{ slug: string }>;
 }
 
-export const metadata: Metadata = {
-  title: `Movie Vote — ${BRAND_NAME}`,
-  description: "Vote anonymously on which movie wins!",
-};
+export async function generateMetadata({
+  params,
+}: GamePageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const clean = slug.trim().toLowerCase();
+  if (!/^[a-z0-9]{6,12}$/.test(clean)) {
+    return {
+      title: `Movie Vote — ${BRAND_NAME}`,
+      description: "Vote anonymously on which option wins!",
+    };
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data } = await supabase.rpc("get_public_movie_game", {
+      p_slug: clean,
+    });
+    const game = (
+      data as {
+        ok?: boolean;
+        game?: {
+          title?: string;
+          description?: string | null;
+          username?: string;
+          mode?: "poll" | "battle";
+        };
+      } | null
+    )?.game;
+
+    if (game?.title) {
+      const kindLabel = game.mode === "battle" ? "Battle" : "Poll";
+      const title = `${game.title} — ${kindLabel} on ${BRAND_NAME}`;
+      const description =
+        game.description?.trim() ||
+        `Vote anonymously in @${game.username || "creator"}’s ${kindLabel.toLowerCase()} on ${BRAND_NAME}.`;
+      return {
+        title,
+        description,
+        openGraph: {
+          title,
+          description,
+          type: "website",
+        },
+        twitter: {
+          card: "summary_large_image",
+          title,
+          description,
+        },
+      };
+    }
+  } catch {
+    // Fall back to generic metadata
+  }
+
+  return {
+    title: `Movie Vote — ${BRAND_NAME}`,
+    description: "Vote anonymously on which option wins!",
+  };
+}
 
 async function GameLoader({ slugPromise }: { slugPromise: Promise<{ slug: string }> }) {
   const { slug } = await slugPromise;

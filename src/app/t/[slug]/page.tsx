@@ -18,10 +18,66 @@ interface TierPageProps {
   params: Promise<{ slug: string }>;
 }
 
-export const metadata: Metadata = {
-  title: `Movie Tier & Ranking — ${BRAND_NAME}`,
-  description: "Check out this shareable movie tier list or ranking on QNA.",
-};
+export async function generateMetadata({
+  params,
+}: TierPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const clean = slug.trim().toLowerCase();
+  if (!/^[a-z0-9]{6,12}$/.test(clean)) {
+    return {
+      title: `Movie Tier & Ranking — ${BRAND_NAME}`,
+      description: "Check out this shareable movie tier list or ranking on QNA.",
+    };
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data } = await supabase.rpc("get_public_tier_list", {
+      p_slug: clean,
+    });
+    const list = (
+      data as {
+        ok?: boolean;
+        tier_list?: {
+          title?: string;
+          subtitle?: string | null;
+          username?: string;
+          tiers?: TierRow[];
+        };
+      } | null
+    )?.tier_list;
+
+    if (list?.title) {
+      const ranking = Array.isArray(list.tiers) && isRankingList(list.tiers);
+      const label = ranking ? "Top Ranking" : "Tier List";
+      const title = `${list.title} — ${label} on ${BRAND_NAME}`;
+      const description =
+        list.subtitle?.trim() ||
+        `Check out @${list.username || "creator"}’s ${label.toLowerCase()} on ${BRAND_NAME}.`;
+      return {
+        title,
+        description,
+        openGraph: {
+          title,
+          description,
+          type: "website",
+        },
+        twitter: {
+          card: "summary_large_image",
+          title,
+          description,
+        },
+      };
+    }
+  } catch {
+    // Fall back to generic metadata
+  }
+
+  return {
+    title: `Movie Tier & Ranking — ${BRAND_NAME}`,
+    description: "Check out this shareable movie tier list or ranking on QNA.",
+  };
+}
 
 async function PublicTierLoader({
   slugPromise,
