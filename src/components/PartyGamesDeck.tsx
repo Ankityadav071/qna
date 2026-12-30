@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import type { OwnedMovieGame } from "@/components/MovieGamesHub";
 import {
   MovieStoryCardModal,
   type MovieStoryGameData,
@@ -78,8 +80,9 @@ export function PartyGamesDeck({
 }: {
   userId: string;
   username: string;
-  onPollCreated?: (slug: string, title: string) => void;
+  onPollCreated?: (game: OwnedMovieGame) => void;
 }) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
@@ -164,6 +167,7 @@ export function PartyGamesDeck({
         text: textToPost,
         url: `${origin}/${username}?q=${slug}`,
       });
+      router.refresh();
     } finally {
       setPostingPrompt(false);
     }
@@ -195,7 +199,7 @@ export function PartyGamesDeck({
           show_results_before_vote: false,
           status: "active",
         })
-        .select("id, slug, title")
+        .select("id, slug, title, created_at")
         .single();
 
       if (gErr || !g) {
@@ -217,6 +221,16 @@ export function PartyGamesDeck({
         return;
       }
 
+      const formattedOptions = (insertedOpts || []).map((o) => ({
+        id: o.id,
+        title: o.title,
+        year: o.year ?? null,
+        poster_path: o.poster_path ?? null,
+        custom_poster_url: o.custom_poster_url ?? null,
+        vote_count: o.vote_count ?? 0,
+        eliminated_in_round: o.eliminated_in_round ?? null,
+      }));
+
       const url = `${origin}/g/${g.slug}`;
       const storyData: MovieStoryGameData = {
         slug: g.slug,
@@ -226,21 +240,32 @@ export function PartyGamesDeck({
         mode: "poll",
         status: "active",
         current_round: 1,
-        options: (insertedOpts || []).map((o) => ({
-          id: o.id,
-          title: o.title,
-          year: o.year ?? null,
-          poster_path: o.poster_path ?? null,
-          custom_poster_url: o.custom_poster_url ?? null,
-          vote_count: o.vote_count ?? 0,
-          eliminated_in_round: o.eliminated_in_round ?? null,
-        })),
+        options: formattedOptions,
+      };
+
+      const ownedGame: OwnedMovieGame = {
+        id: g.id,
+        slug: g.slug,
+        title: g.title,
+        status: "active",
+        mode: "poll",
+        current_round: 1,
+        closes_at: null,
+        round_duration_minutes: null,
+        round_history: [],
+        winner_option_id: null,
+        category: "custom",
+        description: null,
+        show_results_before_vote: false,
+        created_at: g.created_at,
+        options: formattedOptions,
       };
 
       setLaunchedDuel({ slug: g.slug, title: g.title, a, b, url, storyData });
       setCustomA("");
       setCustomB("");
-      onPollCreated?.(g.slug, g.title);
+      onPollCreated?.(ownedGame);
+      router.refresh();
       void copyQuick(`duel-${g.slug}`, url);
     } finally {
       setCreatingDuel(null);

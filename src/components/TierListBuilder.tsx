@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -58,6 +59,7 @@ export function TierListBuilder({
   username: string;
   initialLists: OwnedTierList[];
 }) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
@@ -329,6 +331,7 @@ export function TierListBuilder({
           ? "Ranking list created! Add movies below to rank #1, #2, #3…"
           : "Tier list created! Add movies below to drag into S/A/B/C/D."
       );
+      router.refresh();
     } finally {
       setCreating(null);
     }
@@ -348,7 +351,11 @@ export function TierListBuilder({
       // ignore
     }
     const supabase = createClient();
-    await supabase.from("tier_lists").delete().eq("id", targetId);
+    const { error: delErr } = await supabase.from("tier_lists").delete().eq("id", targetId);
+    if (delErr) {
+      setError("Could not delete that list right now.");
+    }
+    router.refresh();
   }
 
   function addMovie(item: Omit<TierMovieItem, "id">) {

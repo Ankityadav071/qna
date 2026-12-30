@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -110,6 +111,7 @@ export function MyLinkCard({
   liveGames,
   liveTierLists,
 }: MyLinkCardProps) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
@@ -237,6 +239,7 @@ export function MyLinkCard({
         shareUrl: qUrl,
         heading: "Question is Live!",
       });
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -270,6 +273,7 @@ export function MyLinkCard({
           prompt_image_url: q.prompt_image_url,
         })
         .eq("id", userId);
+      router.refresh();
     }
   }
 
@@ -293,7 +297,9 @@ export function MyLinkCard({
         )
       );
       setError("Could not update question status.");
+      return;
     }
+    router.refresh();
   }
 
   async function handleDeleteQuestion(q: OwnedQuestion) {
@@ -302,7 +308,13 @@ export function MyLinkCard({
     if (justPosted?.id === q.id) setJustPosted(null);
     setStatus("Question removed. Old inbox replies stay saved.");
     const supabase = createClient();
-    await supabase.from("questions").delete().eq("id", q.id);
+    const { error: delErr } = await supabase.from("questions").delete().eq("id", q.id);
+    if (delErr) {
+      setError("Could not remove question right now.");
+      router.refresh();
+      return;
+    }
+    router.refresh();
   }
 
   async function handleSaveQuestionEdit(q: OwnedQuestion) {
@@ -342,6 +354,7 @@ export function MyLinkCard({
       setEditingQId(null);
       setEditQText("");
       setStatus("Question updated!");
+      router.refresh();
     } finally {
       setSavingEditQ(false);
     }

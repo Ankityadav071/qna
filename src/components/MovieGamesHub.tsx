@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
@@ -79,20 +80,23 @@ function makeSlug(): string {
 export function MovieGamesHub({
   userId,
   username,
-  initialGames,
+  games,
+  onGamesChange,
 }: {
   userId: string;
   username: string;
-  initialGames: OwnedMovieGame[];
+  games: OwnedMovieGame[];
+  onGamesChange: Dispatch<SetStateAction<OwnedMovieGame[]>>;
 }) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
     getServerOrigin
   );
-  const [games, setGames] = useState<OwnedMovieGame[]>(initialGames);
+  const setGames = onGamesChange;
   const [activeView, setActiveView] = useState<"polls" | "create">(
-    initialGames.length === 0 ? "create" : "polls"
+    games.length === 0 ? "create" : "polls"
   );
 
   // Create form state
@@ -402,6 +406,7 @@ export function MovieGamesHub({
           : "Poll created! Copy the link or export a Story card below."
       );
       setActiveView("polls");
+      router.refresh();
     } finally {
       setCreating(false);
     }
@@ -458,6 +463,7 @@ export function MovieGamesHub({
       );
       setEditingId(null);
       setStatus("Live question updated! (Movies stay locked.)");
+      router.refresh();
     } finally {
       setSavingEdit(false);
     }
@@ -530,6 +536,7 @@ export function MovieGamesHub({
         options: updatedGame.options,
         defaultLayout: updatedGame.status === "closed" ? "winner" : "round",
       });
+      router.refresh();
     } finally {
       setAdvancingId(null);
     }
@@ -553,7 +560,9 @@ export function MovieGamesHub({
       );
       setStatus("");
       setError("Could not update poll status.");
+      return;
     }
+    router.refresh();
   }
 
   async function handleDelete(gameId: string) {
@@ -562,11 +571,14 @@ export function MovieGamesHub({
       .from("movie_games")
       .delete()
       .eq("id", gameId);
-    if (!delErr) {
-      setGames((prev) => prev.filter((g) => g.id !== gameId));
-      setConfirmDeleteId(null);
-      setStatus("Game deleted.");
+    if (delErr) {
+      setError("Could not delete this game right now.");
+      return;
     }
+    setGames((prev) => prev.filter((g) => g.id !== gameId));
+    setConfirmDeleteId(null);
+    setStatus("Game deleted.");
+    router.refresh();
   }
 
   const liveCount = games.filter((g) => g.status === "active").length;

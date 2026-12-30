@@ -11,8 +11,13 @@ import {
   type LiveTierRef,
   type OwnedQuestion,
 } from "@/components/MyLinkCard";
+import { QueryErrorCard } from "@/components/QueryErrorCard";
 import { BRAND_NAME, DEFAULT_PROMPT } from "@/lib/brand";
-import type { GameCategoryId, RoundHistoryEntry } from "@/lib/movie-games";
+import {
+  MOVIE_GAME_OPTIONS_EMBED,
+  type GameCategoryId,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import { isRankingList, type TierRow } from "@/lib/tier-list";
 import { createClient } from "@/lib/supabase/server";
 
@@ -31,11 +36,11 @@ async function MyLinkLoader() {
   }
 
   const [
-    { data: profile },
-    { data: messageRefs },
-    { data: questions },
-    { data: games },
-    { data: tierLists },
+    { data: profile, error: profileErr },
+    { data: messageRefs, error: msgErr },
+    { data: questions, error: qErr },
+    { data: games, error: gamesErr },
+    { data: tierLists, error: tiersErr },
   ] = await Promise.all([
     supabase
       .from("users")
@@ -56,7 +61,7 @@ async function MyLinkLoader() {
     supabase
       .from("movie_games")
       .select(
-        "id, slug, title, mode, status, current_round, closes_at, round_history, winner_option_id, category, description, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
+        `id, slug, title, mode, status, current_round, closes_at, round_history, winner_option_id, category, description, ${MOVIE_GAME_OPTIONS_EMBED}`
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
@@ -70,8 +75,46 @@ async function MyLinkLoader() {
       .limit(10),
   ]);
 
+  if (profileErr) {
+    console.error("[my-link] failed to load user profile:", profileErr.code, profileErr.message);
+    return (
+      <>
+        <AppTabs active="my-link" />
+        <QueryErrorCard
+          title="Couldn’t load your questions"
+          message="We couldn’t verify your account right now. Please try again."
+        />
+      </>
+    );
+  }
+
   if (!profile) {
     redirect("/signup?mode=login");
+  }
+
+  if (msgErr) {
+    console.error("[my-link] failed to load message refs:", msgErr.code, msgErr.message);
+  }
+  if (qErr) {
+    console.error("[my-link] failed to load questions:", qErr.code, qErr.message);
+  }
+  if (gamesErr) {
+    console.error("[my-link] failed to load movie_games:", gamesErr.code, gamesErr.message);
+  }
+  if (tiersErr) {
+    console.error("[my-link] failed to load tier_lists:", tiersErr.code, tiersErr.message);
+  }
+
+  if (qErr || gamesErr || tiersErr) {
+    return (
+      <>
+        <AppTabs active="my-link" />
+        <QueryErrorCard
+          title="Couldn’t load everything"
+          message="Some of your live questions, polls, or tier lists failed to load. Please retry."
+        />
+      </>
+    );
   }
 
   const replyCounts = new Map<string, number>();
