@@ -8,7 +8,13 @@ interface TmdbRawMovie {
   vote_average?: number;
 }
 
-export async function GET() {
+const LIST_ENDPOINTS: Record<string, string> = {
+  trending: "https://api.themoviedb.org/3/trending/movie/week",
+  popular: "https://api.themoviedb.org/3/movie/popular",
+  top_rated: "https://api.themoviedb.org/3/movie/top_rated",
+};
+
+export async function GET(request: Request) {
   const key = process.env.TMDB_API_KEY?.trim();
   if (!key) {
     return NextResponse.json(
@@ -17,9 +23,14 @@ export async function GET() {
     );
   }
 
+  const { searchParams } = new URL(request.url);
+  const listKey = (searchParams.get("list") || "trending").toLowerCase();
+  const endpoint = LIST_ENDPOINTS[listKey] || LIST_ENDPOINTS.trending;
+
   const isBearer = key.length > 40 && key.includes(".");
-  const url = new URL("https://api.themoviedb.org/3/trending/movie/week");
+  const url = new URL(endpoint);
   url.searchParams.set("language", "en-US");
+  url.searchParams.set("page", "1");
   if (!isBearer) {
     url.searchParams.set("api_key", key);
   }
@@ -60,10 +71,11 @@ export async function GET() {
       }));
 
     return NextResponse.json(
-      { ok: true, configured: true, results },
+      { ok: true, configured: true, list: listKey, results },
       {
         headers: {
-          "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+          "Cache-Control":
+            "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
         },
       }
     );

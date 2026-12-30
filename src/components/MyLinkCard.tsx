@@ -101,6 +101,9 @@ export function MyLinkCard({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editingQId, setEditingQId] = useState<string | null>(null);
+  const [editQText, setEditQText] = useState("");
+  const [savingEditQ, setSavingEditQ] = useState(false);
   const [storyTarget, setStoryTarget] = useState<{
     text: string;
     icon?: string | null;
@@ -245,6 +248,48 @@ export function MyLinkCard({
     if (!delErr) {
       setQuestions((prev) => prev.filter((item) => item.id !== q.id));
       setStatus("Question removed. Old inbox replies keep their saved question label.");
+    }
+  }
+
+  async function handleSaveQuestionEdit(q: OwnedQuestion) {
+    const cleaned = editQText.trim();
+    if (!cleaned) {
+      setError("Question cannot be empty.");
+      return;
+    }
+    if (cleaned.length > 140) {
+      setError("Keep your question under 140 characters.");
+      return;
+    }
+    setError("");
+    setStatus("");
+    setSavingEditQ(true);
+    try {
+      const supabase = createClient();
+      const { error: upErr } = await supabase
+        .from("questions")
+        .update({ text: cleaned })
+        .eq("id", q.id);
+      if (upErr) {
+        setError("Could not update question right now.");
+        return;
+      }
+      if (q.is_primary) {
+        await supabase
+          .from("users")
+          .update({ prompt: cleaned })
+          .eq("id", userId);
+      }
+      setQuestions((prev) =>
+        prev.map((item) =>
+          item.id === q.id ? { ...item, text: cleaned } : item
+        )
+      );
+      setEditingQId(null);
+      setEditQText("");
+      setStatus("Question updated! Old inbox replies keep their original question label.");
+    } finally {
+      setSavingEditQ(false);
     }
   }
 
@@ -451,9 +496,46 @@ export function MyLinkCard({
                         {q.is_primary ? "Main · " : ""}
                         {q.is_active ? "Live" : "Paused"}
                       </p>
-                      <p className="mt-0.5 text-[0.9375rem] leading-[1.3] font-extrabold text-ink-primary">
-                        {q.text}
-                      </p>
+                      {editingQId === q.id ? (
+                        <div className="mt-1.5 flex flex-col gap-2">
+                          <textarea
+                            rows={2}
+                            maxLength={140}
+                            value={editQText}
+                            onChange={(e) => setEditQText(e.target.value)}
+                            aria-label="Edit question text"
+                            className="w-full resize-none rounded-xl border border-violet-brand bg-white px-3 py-2 text-[1rem] leading-[1.35] font-bold text-ink-primary focus:outline-none focus:ring-2 focus:ring-violet-brand/25"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveQuestionEdit(q)}
+                              disabled={savingEditQ}
+                              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-violet-brand px-3 text-[0.6875rem] font-extrabold text-white disabled:opacity-60 cursor-pointer"
+                            >
+                              {savingEditQ ? "Saving..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingQId(null);
+                                setEditQText("");
+                              }}
+                              disabled={savingEditQ}
+                              className="min-h-8 rounded-full bg-surface-soft px-3 text-[0.6875rem] font-bold text-ink-secondary cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <span className="ml-auto text-[0.6875rem] font-semibold text-ink-muted">
+                              {editQText.length}/140
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-0.5 text-[0.9375rem] leading-[1.3] font-extrabold text-ink-primary">
+                          {q.text}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -478,6 +560,17 @@ export function MyLinkCard({
                       className="press-tactile inline-flex min-h-8 items-center rounded-full border border-surface-border-strong bg-white px-3 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
                     >
                       Story card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingQId(q.id);
+                        setEditQText(q.text);
+                        setError("");
+                      }}
+                      className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-ink-primary cursor-pointer"
+                    >
+                      Edit
                     </button>
                     {!q.is_primary ? (
                       <button

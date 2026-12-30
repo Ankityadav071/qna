@@ -443,8 +443,9 @@ export async function renderStoryCardBlob(options: StoryCardOptions): Promise<Bl
 
     ctx.fillStyle = "#181126";
     ctx.font = "700 34px 'Plus Jakarta Sans', system-ui, sans-serif";
-    const rFirstY = rY + 62 + ((rLines.length - 1) * 46) / 2 - ((rLines.length - 1) * 46) / 2;
-    rLines.forEach((line, i) => ctx.fillText(line, 0, rFirstY + 12 + i * 46));
+    const rBodyCenterY = rY + 54 + (replyH - 68) / 2;
+    const rFirstY = rBodyCenterY - ((rLines.length - 1) * 46) / 2;
+    rLines.forEach((line, i) => ctx.fillText(line, 0, rFirstY + i * 46));
   }
 
   ctx.restore();

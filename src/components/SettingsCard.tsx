@@ -96,6 +96,15 @@ export function SettingsCard({
         setPromptError("Could not save your question settings right now.");
         return;
       }
+      await supabase
+        .from("questions")
+        .update({
+          text: cleaned,
+          prompt_icon: promptIcon,
+          prompt_image_url: promptImageUrl,
+        })
+        .eq("user_id", userId)
+        .eq("is_primary", true);
       setSavedPrompt(cleaned);
       setSavedIcon(promptIcon);
       setSavedImageUrl(promptImageUrl);

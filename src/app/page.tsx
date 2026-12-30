@@ -61,8 +61,21 @@ export default function Home() {
             </Link>
           </div>
 
-          <p className="mt-4 text-[0.8125rem] font-semibold text-ink-muted">
-            Free · 18+ · Optional movie vote games
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Included features">
+            {["Q&A Stickers", "Movie Battles", "Party Games", "2026 Tier Lists"].map(
+              (feat) => (
+                <span
+                  key={feat}
+                  className="inline-flex items-center rounded-full bg-surface-soft px-2.5 py-1 text-[0.6875rem] font-extrabold text-violet-deep"
+                >
+                  {feat}
+                </span>
+              )
+            )}
+          </div>
+
+          <p className="mt-3 text-[0.8125rem] font-semibold text-ink-muted">
+            Free · 18+ · No app install needed
           </p>
         </Card>
       </main>

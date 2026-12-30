@@ -5,7 +5,8 @@ import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
-import { MovieGamesHub, type OwnedMovieGame } from "@/components/MovieGamesHub";
+import { GamesShell } from "@/components/GamesShell";
+import type { OwnedMovieGame } from "@/components/MovieGamesHub";
 import { BRAND_NAME } from "@/lib/brand";
 import type { RoundHistoryEntry } from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
@@ -70,7 +71,7 @@ async function GamesLoader() {
   return (
     <>
       <AppTabs active="games" unreadCount={unreadCount ?? 0} />
-      <MovieGamesHub
+      <GamesShell
         userId={userId}
         username={profile.username}
         initialGames={formatted}

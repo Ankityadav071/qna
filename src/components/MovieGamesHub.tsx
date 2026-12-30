@@ -559,6 +559,14 @@ export function MovieGamesHub({
     }
   }
 
+  const liveCount = games.filter((g) => g.status === "active").length;
+  const totalAllVotes = games.reduce(
+    (sum, g) =>
+      sum + g.options.reduce((s, o) => s + (o.eliminated_in_round ? 0 : o.vote_count), 0),
+    0
+  );
+  const winnersCount = games.filter((g) => g.status === "closed").length;
+
   return (
     <div className="flex flex-col gap-4">
       <input
@@ -569,6 +577,29 @@ export function MovieGamesHub({
         className="sr-only"
         aria-label="Upload custom poster for selected movie"
       />
+
+      {games.length > 0 ? (
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-white/92 px-3 py-2 text-center shadow-[var(--shadow-note)]">
+            <p className="text-[1.125rem] leading-none font-extrabold text-violet-deep">
+              {liveCount}
+            </p>
+            <p className="mt-0.5 text-[0.6875rem] font-bold text-ink-muted">Live</p>
+          </div>
+          <div className="rounded-2xl bg-white/92 px-3 py-2 text-center shadow-[var(--shadow-note)]">
+            <p className="text-[1.125rem] leading-none font-extrabold text-ink-primary">
+              {totalAllVotes}
+            </p>
+            <p className="mt-0.5 text-[0.6875rem] font-bold text-ink-muted">Active votes</p>
+          </div>
+          <div className="rounded-2xl bg-white/92 px-3 py-2 text-center shadow-[var(--shadow-note)]">
+            <p className="text-[1.125rem] leading-none font-extrabold text-[#B45309]">
+              {winnersCount}
+            </p>
+            <p className="mt-0.5 text-[0.6875rem] font-bold text-ink-muted">Finished</p>
+          </div>
+        </div>
+      ) : null}
 
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex items-start justify-between gap-2">
@@ -1242,6 +1273,24 @@ export function MovieGamesHub({
                       );
                     })}
                   </ul>
+
+                  {isBattle && game.round_history.length > 0 ? (
+                    <div className="mt-2.5 rounded-xl bg-surface-soft px-3 py-2">
+                      <p className="text-[0.6875rem] font-extrabold text-ink-secondary">
+                        Voted out history
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {game.round_history.map((h) => (
+                          <span
+                            key={`hist-${game.id}-${h.round}`}
+                            className="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[0.6875rem] font-bold text-ink-primary shadow-2xs"
+                          >
+                            R{h.round}: {h.eliminated_title} ({h.votes})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
 
                   <div className="mt-4 flex flex-col gap-2">
                     {game.status === "active" ? (

@@ -7,7 +7,7 @@ import { Card } from "@/components/Card";
 import { TierStoryCardModal } from "@/components/TierStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { getPosterDisplayUrl, resizeMoviePoster } from "@/lib/movie-games";
-import { type StoryThemeId } from "@/lib/story-card";
+import { STORY_THEMES, type StoryThemeId } from "@/lib/story-card";
 import {
   countTierMovies,
   makeDefaultTiers,
@@ -80,6 +80,9 @@ export function TierListBuilder({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [editingTiers, setEditingTiers] = useState(false);
 
+  const [tmdbList, setTmdbList] = useState<"trending" | "popular" | "top_rated">(
+    "trending"
+  );
   const [trending, setTrending] = useState<
     Array<{ tmdb_id: number; title: string; year: string | null; poster_path: string | null }>
   >([]);
@@ -145,10 +148,10 @@ export function TierListBuilder({
     }
   }
 
-  // Load TMDB trending once for fast additions
+  // Load TMDB list for fast additions
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/tmdb/trending")
+    fetch(`/api/tmdb/trending?list=${tmdbList}`)
       .then((r) => r.json())
       .then((d: { results?: typeof trending }) => {
         if (!cancelled) setTrending(d.results || []);
@@ -157,7 +160,7 @@ export function TierListBuilder({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [tmdbList]);
 
   // Debounced TMDB search
   useEffect(() => {
@@ -689,6 +692,38 @@ export function TierListBuilder({
           </span>
         </div>
 
+        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Tier list theme">
+          <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
+            Theme:
+          </span>
+          {STORY_THEMES.map((item) => {
+            const active = theme === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setTheme(item.id);
+                  markDirty();
+                }}
+                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                  active
+                    ? "border-ink-primary bg-ink-primary text-white"
+                    : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 rounded-full"
+                  style={{ background: item.previewCss }}
+                />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Interactive Tier Board */}
         <div className="mt-3 flex items-center justify-between gap-2">
           <span className="text-[0.75rem] font-extrabold text-ink-secondary">
@@ -815,8 +850,17 @@ export function TierListBuilder({
         {selected ? (
           <div className="mt-2.5 rounded-2xl border border-amber-brand bg-surface-tint p-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[0.75rem] font-extrabold text-ink-primary">
-                Move selected movie
+              <span className="min-w-0 flex-1 truncate text-[0.75rem] font-extrabold text-ink-primary">
+                {(() => {
+                  const sourceList =
+                    selected.from === "unranked"
+                      ? unranked
+                      : tiers.find((t) => t.id === selected.from)?.items ?? [];
+                  return (
+                    sourceList.find((m) => m.id === selected.itemId)?.title ??
+                    "Move selected movie"
+                  );
+                })()}
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -956,9 +1000,38 @@ export function TierListBuilder({
 
       {/* Add movies card */}
       <Card as="section" padding="md">
-        <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
-          Add movies
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+            Add movies
+          </h2>
+          <div className="flex gap-1" role="tablist" aria-label="TMDB movie list">
+            {(
+              [
+                { id: "trending", label: "Trending" },
+                { id: "popular", label: "Popular" },
+                { id: "top_rated", label: "Top Rated" },
+              ] as const
+            ).map((tab) => {
+              const active = tmdbList === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTmdbList(tab.id)}
+                  className={`press-tactile min-h-8 rounded-full px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                    active
+                      ? "bg-ink-primary text-white"
+                      : "bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {trending.length > 0 ? (
           <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
