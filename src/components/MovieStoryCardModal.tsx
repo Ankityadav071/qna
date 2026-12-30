@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { BRAND_NAME } from "@/lib/brand";
 import {
   getGameCategory,
@@ -98,7 +97,6 @@ export function MovieStoryCardModal({
     0,
     ...displayOptions.map((o) => (o.eliminated_in_round ? 0 : o.vote_count))
   );
-  const gridCols = displayOptions.length <= 6 ? "grid-cols-2" : "grid-cols-3";
   const lastOut =
     game.round_history && game.round_history.length > 0
       ? game.round_history[game.round_history.length - 1]
@@ -214,11 +212,11 @@ export function MovieStoryCardModal({
       }}
     >
       {open ? (
-        <Card padding="md" className="max-h-[90dvh] overflow-y-auto text-center">
-          <div className="flex items-center justify-between gap-2">
+        <div className="brand-card flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden text-center">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-surface-border/60 bg-white px-4 pt-3 pb-2">
             <h1
               id="movie-story-title"
-              className="text-[1.125rem] font-extrabold text-ink-primary"
+              className="truncate text-left text-[1.0625rem] font-extrabold text-ink-primary"
             >
               {layout === "winner"
                 ? "Winner Story card"
@@ -230,16 +228,17 @@ export function MovieStoryCardModal({
               type="button"
               onClick={onClose}
               aria-label="Close movie story card preview"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary hover:bg-[#eee8f9] cursor-pointer"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary hover:bg-[#eee8f9] cursor-pointer"
             >
               ×
             </button>
           </div>
 
+          <div className="flex-1 overflow-y-auto px-4 pt-2.5 pb-4">
           {/* Instant HTML/CSS preview */}
           <div
-            className={`mx-auto mt-2.5 flex aspect-[9/16] w-[224px] flex-col items-center rounded-[20px] px-3 shadow-[var(--shadow-note)] border border-surface-border ${
-              layout === "list" ? "justify-center gap-3 py-4" : "justify-between py-3"
+            className={`mx-auto flex aspect-[9/16] w-[min(208px,28dvh)] min-w-[168px] flex-col items-center rounded-[20px] px-2.5 shadow-[var(--shadow-note)] border border-surface-border ${
+              layout === "list" ? "justify-center gap-2.5 py-3.5" : "justify-between py-2.5"
             }`}
             style={{ background: activeTheme.previewCss }}
             aria-label="Preview of movie game story card"
@@ -337,60 +336,85 @@ export function MovieStoryCardModal({
                     </p>
                   </div>
                 ) : layout === "round" ? (
-                  <div className="flex flex-col gap-1.5">
-                    {lastOut ? (
-                      <div className="flex items-center gap-1.5 rounded-lg border border-danger/60 bg-danger-bg p-1 text-left">
-                        <span className="shrink-0 rounded bg-danger px-1 py-0.5 text-[0.375rem] font-extrabold text-white">
-                          OUT R{lastOut.round}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[0.4375rem] font-extrabold text-ink-primary">
-                          {lastOut.eliminated_title}
-                        </span>
-                      </div>
-                    ) : null}
-                    <p className="text-[0.4375rem] font-extrabold text-ink-secondary">
-                      Still alive ({displayOptions.filter((o) => !o.eliminated_in_round).length})
-                    </p>
-                    <div className="grid grid-cols-2 gap-1">
-                      {displayOptions
-                        .filter((o) => !o.eliminated_in_round)
-                        .slice(0, 6)
-                        .map((opt, i) => {
-                          const pUrl = getPosterDisplayUrl(
-                            opt.poster_path,
-                            opt.custom_poster_url,
-                            "w92"
-                          );
-                          return (
-                            <div
-                              key={opt.id}
-                              className="relative aspect-[2/3] max-h-[54px] overflow-hidden rounded-md bg-surface-soft"
-                            >
-                              {pUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={pUrl}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div
-                                  className="flex h-full w-full items-center justify-center text-[0.4375rem] font-extrabold text-white"
-                                  style={{
-                                    backgroundColor:
-                                      i % 2 === 0 ? activeTheme.badgeColor : "#FF5E7E",
-                                  }}
-                                >
-                                  {opt.title}
+                  (() => {
+                    const alive = displayOptions
+                      .filter((o) => !o.eliminated_in_round)
+                      .slice(0, 9);
+                    const count = alive.length;
+                    const cardWidth =
+                      count === 1
+                        ? "w-[62%]"
+                        : count <= 4
+                        ? "w-[calc(50%-0.15rem)]"
+                        : "w-[calc(33.333%-0.2rem)]";
+                    const posterMax =
+                      lastOut && count <= 4
+                        ? "aspect-[3/4]"
+                        : count <= 4
+                        ? "aspect-[2/3]"
+                        : "aspect-[2/3]";
+                    return (
+                      <div className="flex flex-col gap-1.5">
+                        {lastOut ? (
+                          <div className="flex items-center gap-1.5 rounded-lg border border-danger/60 bg-danger-bg p-1 text-left">
+                            <span className="shrink-0 rounded bg-danger px-1 py-0.5 text-[0.375rem] font-extrabold text-white">
+                              OUT R{lastOut.round}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-[0.4375rem] font-extrabold text-ink-primary">
+                              {lastOut.eliminated_title}
+                            </span>
+                          </div>
+                        ) : null}
+                        <p className="text-[0.4375rem] font-extrabold text-ink-secondary">
+                          Still alive ({displayOptions.filter((o) => !o.eliminated_in_round).length})
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-1">
+                          {alive.map((opt, i) => {
+                            const pUrl = getPosterDisplayUrl(
+                              opt.poster_path,
+                              opt.custom_poster_url,
+                              "w185"
+                            );
+                            return (
+                              <div
+                                key={opt.id}
+                                className={`relative ${cardWidth} ${posterMax} overflow-hidden rounded-lg bg-surface-soft shadow-xs`}
+                              >
+                                {pUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={pUrl}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div
+                                    className="flex h-full w-full items-center justify-center p-1 text-[0.4375rem] font-extrabold text-white"
+                                    style={{
+                                      backgroundColor:
+                                        i % 2 === 0 ? activeTheme.badgeColor : "#FF5E7E",
+                                    }}
+                                  >
+                                    {opt.title}
+                                  </div>
+                                )}
+                                <span className="absolute top-0.5 left-0.5 rounded-full bg-ink-primary/80 px-1 text-[0.3125rem] font-extrabold text-white">
+                                  #{i + 1}
+                                </span>
+                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1 pt-2.5 pb-0.5 text-left">
+                                  <p className="truncate text-[0.375rem] font-extrabold text-white">
+                                    {opt.title}
+                                  </p>
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                    </div>
-                  </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()
                 ) : layout === "grid" ? (
-                  <div className={`grid ${gridCols} gap-1 h-full max-h-[212px]`}>
+                  <div className="flex flex-wrap justify-center gap-1 max-h-[212px] overflow-hidden">
                     {displayOptions.map((opt, i) => {
                       const posterUrl = getPosterDisplayUrl(
                         opt.poster_path,
@@ -404,10 +428,22 @@ export function MovieStoryCardModal({
                           : 0;
                       const isWinner =
                         showVotes && !isOut && maxVotes > 0 && opt.vote_count === maxVotes;
+                      const gridItemW =
+                        displayOptions.length <= 6
+                          ? "w-[calc(50%-0.125rem)]"
+                          : "w-[calc(33.333%-0.17rem)]";
+                      const gridItemH =
+                        displayOptions.length <= 2
+                          ? "h-[168px]"
+                          : displayOptions.length <= 4
+                          ? "h-[96px]"
+                          : displayOptions.length <= 6
+                          ? "h-[64px]"
+                          : "h-[48px]";
                       return (
                         <div
                           key={opt.id}
-                          className={`relative overflow-hidden rounded-lg bg-surface-soft min-h-[38px] ${
+                          className={`relative overflow-hidden rounded-lg bg-surface-soft ${gridItemW} ${gridItemH} ${
                             isWinner ? "ring-1.5 ring-amber-brand" : ""
                           } ${isOut ? "opacity-45" : ""}`}
                         >
@@ -717,7 +753,8 @@ export function MovieStoryCardModal({
               {feedback}
             </p>
           ) : null}
-        </Card>
+          </div>
+        </div>
       ) : null}
     </dialog>
   );

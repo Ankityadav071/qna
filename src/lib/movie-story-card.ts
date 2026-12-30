@@ -699,7 +699,7 @@ export async function renderMovieBattleBlob({
       ctx.textAlign = "center";
     });
   } else {
-    // Poster Grid layout (auto-sizes for 2..12 movies)
+    // Poster Grid layout (auto-sizes for 2..12 movies with centered last row)
     const count = displayOptions.length;
     const cols = count <= 4 ? 2 : count <= 6 ? 2 : 3;
     const rows = Math.ceil(count / cols);
@@ -710,7 +710,10 @@ export async function renderMovieBattleBlob({
     displayOptions.forEach((opt, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const x = areaX + col * (cellW + gap);
+      const itemsInRow = row === rows - 1 ? count - row * cols : cols;
+      const rowW = itemsInRow * cellW + (itemsInRow - 1) * gap;
+      const rowStartX = areaX + Math.round((areaW - rowW) / 2);
+      const x = rowStartX + col * (cellW + gap);
       const y = areaY + row * (cellH + gap);
       const poster = posters[i];
       const isOut = Boolean(opt.eliminated_in_round);

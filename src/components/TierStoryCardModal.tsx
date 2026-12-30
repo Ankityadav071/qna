@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { BRAND_NAME } from "@/lib/brand";
 import { getPosterDisplayUrl } from "@/lib/movie-games";
 import { ThemePickerRow } from "@/components/ThemePickerRow";
@@ -134,11 +133,11 @@ export function TierStoryCardModal({
       }}
     >
       {open ? (
-        <Card padding="md" className="max-h-[92dvh] overflow-y-auto text-center">
-          <div className="flex items-center justify-between gap-2">
+        <div className="brand-card flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden text-center">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-surface-border/60 bg-white px-4 pt-3 pb-2">
             <h1
               id="tier-story-title"
-              className="text-[1.0625rem] font-extrabold text-ink-primary"
+              className="truncate text-left text-[1.0625rem] font-extrabold text-ink-primary"
             >
               {rankingMode ? "Ranking Story Card" : "Tier List Story Card"}
             </h1>
@@ -146,14 +145,15 @@ export function TierStoryCardModal({
               type="button"
               onClick={onClose}
               aria-label="Close story preview"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary cursor-pointer"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary cursor-pointer"
             >
               ×
             </button>
           </div>
 
+          <div className="flex-1 overflow-y-auto px-4 pt-2.5 pb-4">
           <div
-            className="mx-auto mt-2.5 flex aspect-[9/16] w-[214px] flex-col items-center justify-between rounded-[20px] px-2.5 py-3 shadow-[var(--shadow-note)] border border-surface-border"
+            className="mx-auto flex aspect-[9/16] w-[min(210px,29dvh)] min-w-[168px] flex-col items-center justify-between rounded-[20px] px-2.5 py-3 shadow-[var(--shadow-note)] border border-surface-border"
             style={{ background: activeTheme.previewCss }}
           >
             <div className="text-center">
@@ -331,7 +331,8 @@ export function TierStoryCardModal({
               {feedback}
             </p>
           ) : null}
-        </Card>
+          </div>
+        </div>
       ) : null}
     </dialog>
   );
