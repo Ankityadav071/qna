@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/Button";
+import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput, FieldTextarea } from "@/components/Field";
 import { PromptBadge } from "@/components/PromptBadge";
@@ -314,6 +315,12 @@ export function SettingsCard({
           Deleting your account permanently removes your link, inbox messages, and block list.
         </p>
         <div className="mt-4 flex flex-col gap-2">
+          <Link
+            href="/reports"
+            className={buttonClasses({ variant: "secondary", size: "md", fullWidth: true })}
+          >
+            Review my reports
+          </Link>
           <Button type="button" variant="secondary" size="md" fullWidth onClick={handleSignOut}>
             Sign out
           </Button>
