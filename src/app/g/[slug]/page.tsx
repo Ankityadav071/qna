@@ -36,6 +36,9 @@ async function GameLoader({ slugPromise }: { slugPromise: Promise<{ slug: string
       slug: string;
       title: string;
       status: "active" | "closed";
+      category?: string | null;
+      description?: string | null;
+      show_results_before_vote?: boolean;
       username: string;
       prompt_icon: string | null;
       prompt_image_url: string | null;
@@ -53,6 +56,9 @@ async function GameLoader({ slugPromise }: { slugPromise: Promise<{ slug: string
       slug={payload.game.slug}
       title={payload.game.title}
       status={payload.game.status}
+      category={payload.game.category}
+      description={payload.game.description}
+      showResultsBeforeVote={Boolean(payload.game.show_results_before_vote)}
       username={payload.game.username}
       promptIcon={payload.game.prompt_icon}
       promptImageUrl={payload.game.prompt_image_url}

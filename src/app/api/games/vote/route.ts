@@ -54,6 +54,7 @@ export async function POST(request: Request) {
       title: string;
       year: string | null;
       poster_path: string | null;
+      custom_poster_url?: string | null;
       vote_count: number;
     }>;
   };

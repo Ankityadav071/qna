@@ -1,12 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
+import {
+  MovieStoryCardModal,
+  type MovieStoryGameData,
+} from "@/components/MovieStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
-import { renderMovieBattleBlob } from "@/lib/movie-story-card";
+import {
+  GAME_CATEGORIES,
+  getGameCategory,
+  getPosterDisplayUrl,
+  MAX_MOVIE_OPTIONS,
+  MIN_MOVIE_OPTIONS,
+  pickMovieQuestion,
+  resizeMoviePoster,
+  type GameCategoryId,
+} from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/client";
 
 export interface MovieOptionDraft {
@@ -14,6 +27,8 @@ export interface MovieOptionDraft {
   title: string;
   year: string | null;
   poster_path: string | null;
+  custom_poster_url?: string | null;
+  rating?: number | null;
 }
 
 export interface OwnedMovieGame {
@@ -21,19 +36,24 @@ export interface OwnedMovieGame {
   slug: string;
   title: string;
   status: "active" | "closed";
+  category: GameCategoryId;
+  description: string | null;
+  show_results_before_vote: boolean;
   created_at: string;
   options: Array<{
     id: string;
     title: string;
     year: string | null;
     poster_path: string | null;
+    custom_poster_url?: string | null;
     vote_count: number;
   }>;
 }
 
 const emptySubscribe = () => () => {};
 const getClientOrigin = () => window.location.origin;
-const getServerOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
+const getServerOrigin = () =>
+  process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
 
 function makeSlug(): string {
   const chars = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -55,21 +75,71 @@ export function MovieGamesHub({
   username: string;
   initialGames: OwnedMovieGame[];
 }) {
-  const origin = useSyncExternalStore(emptySubscribe, getClientOrigin, getServerOrigin);
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    getClientOrigin,
+    getServerOrigin
+  );
   const [games, setGames] = useState<OwnedMovieGame[]>(initialGames);
+
+  // Create form state
+  const [category, setCategory] = useState<GameCategoryId>("movie_night");
   const [title, setTitle] = useState("Which movie tonight?");
+  const [description, setDescription] = useState("");
+  const [showResultsBeforeVote, setShowResultsBeforeVote] = useState(false);
+  const [swapTick, setSwapTick] = useState(0);
+
+  const [trending, setTrending] = useState<MovieOptionDraft[]>([]);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<MovieOptionDraft[]>([]);
   const [tmdbConfigured, setTmdbConfigured] = useState<boolean | null>(null);
   const [searching, setSearching] = useState(false);
+
   const [manualTitle, setManualTitle] = useState("");
+  const [manualYear, setManualYear] = useState("");
+  const [manualPosterUrl, setManualPosterUrl] = useState<string | null>(null);
+  const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
+  const manualFileRef = useRef<HTMLInputElement | null>(null);
+  const draftFileRef = useRef<HTMLInputElement | null>(null);
+  const activeDraftIndexRef = useRef<number | null>(null);
+
   const [drafts, setDrafts] = useState<MovieOptionDraft[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
-  const [exportingId, setExportingId] = useState<string | null>(null);
 
+  // Live question editing state (movies stay locked once live)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editCategory, setEditCategory] = useState<GameCategoryId>("movie_night");
+  const [editShowResults, setEditShowResults] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Delete inline confirmation & Story modal
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [storyGame, setStoryGame] = useState<MovieStoryGameData | null>(null);
+
+  // Load cached TMDB trending movies once for quick 1-tap picks
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/tmdb/trending")
+      .then((res) => res.json())
+      .then((data: { configured?: boolean; results?: MovieOptionDraft[] }) => {
+        if (cancelled) return;
+        setTmdbConfigured(Boolean(data.configured));
+        setTrending(data.results || []);
+      })
+      .catch(() => {
+        if (!cancelled) setTrending([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced TMDB search
   useEffect(() => {
     const q = search.trim();
     if (q.length < 2) return;
@@ -92,7 +162,7 @@ export function MovieGamesHub({
       } finally {
         if (!cancelled) setSearching(false);
       }
-    }, 300);
+    }, 280);
 
     return () => {
       cancelled = true;
@@ -102,13 +172,15 @@ export function MovieGamesHub({
 
   function addDraft(movie: MovieOptionDraft) {
     setError("");
-    if (drafts.length >= 4) {
-      setError("Pick up to 4 movies per game.");
+    if (drafts.length >= MAX_MOVIE_OPTIONS) {
+      setError(`You can add up to ${MAX_MOVIE_OPTIONS} movies per poll.`);
       return;
     }
     if (
       drafts.some(
-        (d) => d.title.toLowerCase() === movie.title.toLowerCase() && d.year === movie.year
+        (d) =>
+          d.title.toLowerCase() === movie.title.toLowerCase() &&
+          (d.year || "") === (movie.year || "")
       )
     ) {
       setError("That movie is already in your poll.");
@@ -121,9 +193,97 @@ export function MovieGamesHub({
 
   function addManualMovie() {
     const clean = manualTitle.trim();
-    if (!clean) return;
-    addDraft({ tmdb_id: null, title: clean.slice(0, 100), year: null, poster_path: null });
+    if (!clean) {
+      setError("Enter a movie title first.");
+      return;
+    }
+    const cleanYear = manualYear.trim();
+    if (cleanYear && !/^[0-9]{4}$/.test(cleanYear)) {
+      setError("Year must be 4 digits (e.g. 2024) or left blank.");
+      return;
+    }
+    addDraft({
+      tmdb_id: null,
+      title: clean.slice(0, 100),
+      year: cleanYear || null,
+      poster_path: null,
+      custom_poster_url: manualPosterUrl,
+    });
     setManualTitle("");
+    setManualYear("");
+    setManualPosterUrl(null);
+  }
+
+  async function uploadPosterFile(file: File): Promise<string> {
+    const { blob, ext, contentType } = await resizeMoviePoster(file);
+    const path = `${userId}/poster-${Date.now()}-${Math.floor(
+      Math.random() * 1000
+    )}.${ext}`;
+    const supabase = createClient();
+    const { error: uploadErr } = await supabase.storage
+      .from("movie-posters")
+      .upload(path, blob, { contentType, upsert: true });
+
+    if (uploadErr) {
+      throw new Error("Could not upload poster. Try PNG, JPG, or WebP.");
+    }
+    const { data: pub } = supabase.storage
+      .from("movie-posters")
+      .getPublicUrl(path);
+    return pub.publicUrl;
+  }
+
+  async function handleManualPosterChange(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setUploadingTarget("manual");
+    try {
+      const url = await uploadPosterFile(file);
+      setManualPosterUrl(url);
+      setStatus("Custom poster ready!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Poster upload failed.");
+    } finally {
+      setUploadingTarget(null);
+      if (manualFileRef.current) manualFileRef.current.value = "";
+    }
+  }
+
+  async function handleDraftPosterChange(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    const idx = activeDraftIndexRef.current;
+    if (!file || idx === null) return;
+    setError("");
+    setUploadingTarget(`draft-${idx}`);
+    try {
+      const url = await uploadPosterFile(file);
+      setDrafts((prev) =>
+        prev.map((d, i) => (i === idx ? { ...d, custom_poster_url: url } : d))
+      );
+      setStatus("Custom poster updated!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Poster upload failed.");
+    } finally {
+      setUploadingTarget(null);
+      activeDraftIndexRef.current = null;
+      if (draftFileRef.current) draftFileRef.current.value = "";
+    }
+  }
+
+  function moveDraft(idx: number, dir: -1 | 1) {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= drafts.length) return;
+    setDrafts((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
   }
 
   async function handleCreate(e: React.FormEvent<HTMLFormElement>) {
@@ -131,12 +291,13 @@ export function MovieGamesHub({
     setError("");
     setStatus("");
     const cleanTitle = title.trim();
+    const cleanDesc = description.trim();
     if (!cleanTitle) {
-      setError("Add a short question for your movie poll.");
+      setError("Write a vote question for your movie poll.");
       return;
     }
-    if (drafts.length < 2) {
-      setError("Add at least 2 movies to start a vote.");
+    if (drafts.length < MIN_MOVIE_OPTIONS) {
+      setError(`Add at least ${MIN_MOVIE_OPTIONS} movies to start a vote.`);
       return;
     }
 
@@ -149,10 +310,15 @@ export function MovieGamesHub({
         .insert({
           user_id: userId,
           slug,
-          title: cleanTitle.slice(0, 80),
+          title: cleanTitle.slice(0, 120),
+          description: cleanDesc ? cleanDesc.slice(0, 120) : null,
+          category,
+          show_results_before_vote: showResultsBeforeVote,
           status: "active",
         })
-        .select("id, slug, title, status, created_at")
+        .select(
+          "id, slug, title, status, category, description, show_results_before_vote, created_at"
+        )
         .single();
 
       if (gameErr || !createdGame) {
@@ -166,13 +332,14 @@ export function MovieGamesHub({
         title: d.title,
         year: d.year,
         poster_path: d.poster_path,
+        custom_poster_url: d.custom_poster_url ?? null,
         position: idx,
       }));
 
       const { data: createdOptions, error: optErr } = await supabase
         .from("movie_game_options")
         .insert(rows)
-        .select("id, title, year, poster_path, vote_count");
+        .select("id, title, year, poster_path, custom_poster_url, vote_count");
 
       if (optErr) {
         await supabase.from("movie_games").delete().eq("id", createdGame.id);
@@ -186,16 +353,76 @@ export function MovieGamesHub({
           slug: createdGame.slug,
           title: createdGame.title,
           status: createdGame.status as "active" | "closed",
+          category: (createdGame.category as GameCategoryId) || "movie_night",
+          description: createdGame.description ?? null,
+          show_results_before_vote: Boolean(createdGame.show_results_before_vote),
           created_at: createdGame.created_at,
           options: createdOptions || [],
         },
         ...prev,
       ]);
       setDrafts([]);
-      setTitle("Which movie tonight?");
-      setStatus("Movie game created! Share the link or story card below.");
+      setDescription("");
+      setTitle(getGameCategory(category).defaultTitle);
+      setStatus("Poll created! Copy the link or export a Poster Grid Story card.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  function startEdit(game: OwnedMovieGame) {
+    setError("");
+    setStatus("");
+    setEditingId(game.id);
+    setEditTitle(game.title);
+    setEditDesc(game.description || "");
+    setEditCategory(game.category);
+    setEditShowResults(game.show_results_before_vote);
+  }
+
+  async function saveEdit(gameId: string) {
+    const cleanTitle = editTitle.trim();
+    const cleanDesc = editDesc.trim();
+    if (!cleanTitle) {
+      setError("Poll question cannot be empty.");
+      return;
+    }
+    setSavingEdit(true);
+    setError("");
+    try {
+      const supabase = createClient();
+      const { error: upErr } = await supabase
+        .from("movie_games")
+        .update({
+          title: cleanTitle.slice(0, 120),
+          description: cleanDesc ? cleanDesc.slice(0, 120) : null,
+          category: editCategory,
+          show_results_before_vote: editShowResults,
+        })
+        .eq("id", gameId);
+
+      if (upErr) {
+        setError("Could not update poll question right now.");
+        return;
+      }
+
+      setGames((prev) =>
+        prev.map((g) =>
+          g.id === gameId
+            ? {
+                ...g,
+                title: cleanTitle.slice(0, 120),
+                description: cleanDesc ? cleanDesc.slice(0, 120) : null,
+                category: editCategory,
+                show_results_before_vote: editShowResults,
+              }
+            : g
+        )
+      );
+      setEditingId(null);
+      setStatus("Live question updated! (Movies stay locked.)");
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -210,31 +437,6 @@ export function MovieGamesHub({
     }
   }
 
-  async function handleExportStory(game: OwnedMovieGame) {
-    setExportingId(game.id);
-    setStatus("");
-    try {
-      const blob = await renderMovieBattleBlob({
-        username,
-        title: game.title,
-        options: game.options,
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `movie-vote-${game.slug}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setStatus("Story battle card downloaded!");
-    } catch {
-      setError("Could not export story card.");
-    } finally {
-      setExportingId(null);
-    }
-  }
-
   async function handleToggleStatus(game: OwnedMovieGame) {
     const nextStatus = game.status === "active" ? "closed" : "active";
     const supabase = createClient();
@@ -246,6 +448,7 @@ export function MovieGamesHub({
       setGames((prev) =>
         prev.map((g) => (g.id === game.id ? { ...g, status: nextStatus } : g))
       );
+      setStatus(nextStatus === "closed" ? "Poll closed." : "Poll reopened!");
     }
   }
 
@@ -257,42 +460,183 @@ export function MovieGamesHub({
       .eq("id", gameId);
     if (!delErr) {
       setGames((prev) => prev.filter((g) => g.id !== gameId));
+      setConfirmDeleteId(null);
       setStatus("Game deleted.");
     }
   }
 
   return (
     <div className="flex flex-col gap-4">
+      <input
+        ref={draftFileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={handleDraftPosterChange}
+        className="sr-only"
+        aria-label="Upload custom poster for selected movie"
+      />
+
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-section text-ink-primary">Movie Voting</h1>
+            <h1 className="text-section text-ink-primary">Movie Games</h1>
             <p className="mt-0.5 text-[0.875rem] text-ink-secondary">
-              Optional mini-game alongside Q&amp;A. Pick 2–4 movies and post to your story.
+              Pick 2–{MAX_MOVIE_OPTIONS} movies, add custom posters, and share Poster Grid Story cards.
             </p>
           </div>
+          <span className="shrink-0 rounded-full bg-surface-soft px-2.5 py-1 text-[0.75rem] font-extrabold text-violet-deep">
+            {drafts.length}/{MAX_MOVIE_OPTIONS}
+          </span>
         </div>
 
         <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-3.5" noValidate>
+          {/* Game category / mode chips */}
+          <div>
+            <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
+              Game mode
+            </span>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {GAME_CATEGORIES.map((cat) => {
+                const selected = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategory(cat.id);
+                      setTitle(cat.defaultTitle);
+                      setSwapTick((t) => t + 1);
+                    }}
+                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+                      selected
+                        ? "border-ink-primary bg-ink-primary text-white"
+                        : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                    }`}
+                  >
+                    <span aria-hidden="true">{cat.emoji}</span>
+                    <span>{cat.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Custom vote question + shuffle */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor="game-title"
+                className="text-[0.875rem] font-bold text-ink-primary"
+              >
+                Vote question
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setTitle((curr) => pickMovieQuestion(curr));
+                  setSwapTick((t) => t + 1);
+                }}
+                className="press-tactile inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-extrabold text-violet-deep hover:bg-[#eee8f9] cursor-pointer"
+              >
+                <span aria-hidden="true">↻</span>
+                <span>Shuffle</span>
+              </button>
+            </div>
+            <input
+              id="game-title"
+              type="text"
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Write any custom poll question..."
+              className={`w-full rounded-2xl border border-surface-border-strong bg-white px-3.5 py-2.5 text-[1rem] font-bold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none focus:ring-2 focus:ring-violet-brand/25 ${
+                swapTick > 0 ? "animate-question-swap" : ""
+              }`}
+              key={`gt-${swapTick}`}
+            />
+          </div>
+
           <FieldInput
-            id="game-title"
-            label="Poll question"
-            maxLength={80}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Which movie tonight?"
+            id="game-desc"
+            label="Short note (optional)"
+            maxLength={120}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="e.g. Friday night watch party — vote fast!"
           />
 
+          <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-surface-border bg-surface-soft px-3 py-2.5">
+            <span className="text-[0.8125rem] font-bold text-ink-primary">
+              Show live results before voting
+            </span>
+            <input
+              type="checkbox"
+              checked={showResultsBeforeVote}
+              onChange={(e) => setShowResultsBeforeVote(e.target.checked)}
+              className="h-4.5 w-4.5 accent-violet-brand"
+            />
+          </label>
+
+          {/* TMDB Trending quick-add strip */}
+          {trending.length > 0 ? (
+            <div>
+              <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
+                Trending this week · tap to add
+              </span>
+              <div className="flex gap-2 overflow-x-auto pb-1.5">
+                {trending.map((movie) => {
+                  const alreadyAdded = drafts.some(
+                    (d) =>
+                      d.title.toLowerCase() === movie.title.toLowerCase() &&
+                      (d.year || "") === (movie.year || "")
+                  );
+                  return (
+                    <button
+                      key={`trend-${movie.tmdb_id}`}
+                      type="button"
+                      disabled={alreadyAdded || drafts.length >= MAX_MOVIE_OPTIONS}
+                      onClick={() => addDraft(movie)}
+                      className={`press-tactile flex w-[76px] shrink-0 flex-col gap-1 text-left ${
+                        alreadyAdded ? "opacity-45 cursor-default" : "cursor-pointer"
+                      }`}
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-surface-border bg-surface-soft">
+                        {movie.poster_path ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`https://image.tmdb.org/t/p/w185${movie.poster_path}`}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : null}
+                        {movie.rating ? (
+                          <span className="absolute top-1 left-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[0.5625rem] font-extrabold text-amber-brand">
+                            ★ {movie.rating}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="line-clamp-1 text-[0.6875rem] font-bold text-ink-primary">
+                        {movie.title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* TMDB live search */}
           <div>
             <FieldInput
               id="tmdb-search"
-              label="Search movies (TMDB)"
+              label="Search TMDB movies"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 if (e.target.value.trim().length < 2) setResults([]);
               }}
-              placeholder="Search Interstellar, Dune, 3 Idiots…"
+              placeholder="Interstellar, Dune, 3 Idiots, RRR…"
             />
             {searching ? (
               <p className="mt-1.5 text-[0.75rem] font-semibold text-ink-muted">
@@ -300,8 +644,8 @@ export function MovieGamesHub({
               </p>
             ) : null}
             {tmdbConfigured === false && search.trim().length >= 2 ? (
-              <p className="mt-1.5 rounded-xl bg-surface-soft px-3 py-2 text-[0.75rem] font-semibold text-ink-secondary border border-surface-border">
-                Add <code className="font-bold">TMDB_API_KEY</code> in Vercel for live posters—or add movie titles below right now!
+              <p className="mt-1.5 rounded-xl border border-surface-border bg-surface-soft px-3 py-2 text-[0.75rem] font-semibold text-ink-secondary">
+                TMDB search is unavailable — add custom movies with your own posters below!
               </p>
             ) : null}
             {results.length > 0 ? (
@@ -332,10 +676,14 @@ export function MovieGamesHub({
                           {movie.title}
                         </span>
                         {movie.year ? (
-                          <span className="text-[0.75rem] text-ink-muted">{movie.year}</span>
+                          <span className="text-[0.75rem] text-ink-muted">
+                            {movie.year}
+                          </span>
                         ) : null}
                       </span>
-                      <span className="text-[0.75rem] font-extrabold text-violet-deep">+ Add</span>
+                      <span className="text-[0.75rem] font-extrabold text-violet-deep">
+                        + Add
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -343,58 +691,160 @@ export function MovieGamesHub({
             ) : null}
           </div>
 
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <FieldInput
+          {/* Custom movie + custom poster upload */}
+          <div className="rounded-2xl border border-surface-border bg-surface-soft p-3">
+            <p className="text-[0.8125rem] font-extrabold text-ink-primary">
+              Add custom movie &amp; poster
+            </p>
+            <div className="mt-2 grid grid-cols-[1fr_76px] gap-2">
+              <input
                 id="manual-movie"
-                label="Or add title manually"
+                type="text"
+                maxLength={100}
                 value={manualTitle}
                 onChange={(e) => setManualTitle(e.target.value)}
-                placeholder="Type any movie name"
+                placeholder="Any movie title"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
                     addManualMovie();
                   }
                 }}
+                className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
+              />
+              <input
+                id="manual-movie-year"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={manualYear}
+                onChange={(e) =>
+                  setManualYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))
+                }
+                placeholder="Year"
+                aria-label="Movie release year (optional)"
+                className="w-full rounded-xl border border-surface-border-strong bg-white px-2.5 py-2 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
               />
             </div>
-            <Button type="button" variant="secondary" size="md" onClick={addManualMovie}>
-              Add
-            </Button>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                ref={manualFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleManualPosterChange}
+                className="sr-only"
+              />
+              <button
+                type="button"
+                onClick={() => manualFileRef.current?.click()}
+                disabled={uploadingTarget === "manual"}
+                className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded-full border border-surface-border-strong bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep hover:bg-[#eee8f9] cursor-pointer"
+              >
+                {manualPosterUrl ? "✓ Poster attached" : "+ Upload poster"}
+                {uploadingTarget === "manual" ? "…" : ""}
+              </button>
+              {manualPosterUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setManualPosterUrl(null)}
+                  className="min-h-10 px-2 text-[0.75rem] font-bold text-danger cursor-pointer"
+                >
+                  Clear
+                </button>
+              ) : null}
+              <div className="flex-1" />
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={addManualMovie}
+              >
+                Add movie
+              </Button>
+            </div>
           </div>
 
+          {/* Selected movies list with custom poster upload, reorder, remove */}
           {drafts.length > 0 ? (
             <ul className="flex flex-col gap-2" aria-label="Selected movies">
-              {drafts.map((movie, idx) => (
-                <li
-                  key={`${movie.title}-${idx}`}
-                  className="animate-inbox-pop flex items-center gap-2.5 rounded-2xl border border-surface-border bg-surface-soft px-3 py-2"
-                >
-                  {movie.poster_path ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={`https://image.tmdb.org/t/p/w92${movie.poster_path}`}
-                      alt=""
-                      width={30}
-                      height={44}
-                      className="h-11 w-7.5 shrink-0 rounded-md object-cover"
-                    />
-                  ) : null}
-                  <span className="min-w-0 flex-1 truncate text-[0.875rem] font-bold text-ink-primary">
-                    {movie.title}
-                    {movie.year ? ` (${movie.year})` : ""}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDrafts((prev) => prev.filter((_, i) => i !== idx))}
-                    aria-label={`Remove ${movie.title}`}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-danger font-bold hover:bg-danger-bg cursor-pointer"
+              {drafts.map((movie, idx) => {
+                const thumb = getPosterDisplayUrl(
+                  movie.poster_path,
+                  movie.custom_poster_url,
+                  "w92"
+                );
+                return (
+                  <li
+                    key={`${movie.title}-${idx}`}
+                    className="animate-inbox-pop flex items-center gap-2 rounded-2xl border border-surface-border bg-surface-soft px-2.5 py-2"
                   >
-                    ×
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      title="Upload custom poster"
+                      aria-label={`Change poster for ${movie.title}`}
+                      onClick={() => {
+                        activeDraftIndexRef.current = idx;
+                        draftFileRef.current?.click();
+                      }}
+                      className="relative h-12 w-8 shrink-0 overflow-hidden rounded-md border border-black/10 bg-violet-brand/15 cursor-pointer"
+                    >
+                      {thumb ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={thumb}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-[0.6875rem] font-extrabold text-violet-deep">
+                          +img
+                        </span>
+                      )}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[0.875rem] font-bold text-ink-primary">
+                        {movie.title}
+                      </p>
+                      <p className="text-[0.6875rem] font-semibold text-ink-muted">
+                        {movie.year || "No year"}
+                        {movie.custom_poster_url ? " · Custom poster" : ""}
+                        {uploadingTarget === `draft-${idx}` ? " · Uploading…" : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => moveDraft(idx, -1)}
+                        disabled={idx === 0}
+                        aria-label={`Move ${movie.title} up`}
+                        className="inline-flex h-9 w-8 items-center justify-center rounded-full text-[0.875rem] font-bold text-ink-secondary hover:bg-white disabled:opacity-30 cursor-pointer"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveDraft(idx, 1)}
+                        disabled={idx === drafts.length - 1}
+                        aria-label={`Move ${movie.title} down`}
+                        className="inline-flex h-9 w-8 items-center justify-center rounded-full text-[0.875rem] font-bold text-ink-secondary hover:bg-white disabled:opacity-30 cursor-pointer"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrafts((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Remove ${movie.title}`}
+                        className="inline-flex h-9 w-8 items-center justify-center rounded-full text-[1rem] font-bold text-danger hover:bg-danger-bg cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
 
@@ -405,13 +855,18 @@ export function MovieGamesHub({
           ) : null}
 
           {status ? (
-            <p role="status" className="animate-pop-badge text-[0.8125rem] font-bold text-success">
+            <p
+              role="status"
+              className="animate-pop-badge text-[0.8125rem] font-bold text-success"
+            >
               {status}
             </p>
           ) : null}
 
-          <Button type="submit" variant="primary" fullWidth disabled={creating}>
-            {creating ? "Creating poll..." : `Create movie vote (${drafts.length}/4)`}
+          <Button type="submit" variant="primary" size="lg" fullWidth disabled={creating}>
+            {creating
+              ? "Creating poll..."
+              : `Create movie poll (${drafts.length}/${MAX_MOVIE_OPTIONS})`}
           </Button>
         </form>
       </Card>
@@ -419,39 +874,149 @@ export function MovieGamesHub({
       {games.length === 0 ? (
         <Card as="section" padding="md" className="text-center">
           <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-            No movie polls yet. Add 2–4 picks above and share it on Instagram!
+            No movie polls yet. Add 2–{MAX_MOVIE_OPTIONS} picks above and share a Poster Grid card on Instagram!
           </p>
         </Card>
       ) : (
         <ul className="flex flex-col gap-4" aria-label="Your movie games">
           {games.map((game) => {
             const total = game.options.reduce((sum, o) => sum + o.vote_count, 0);
+            const maxVotes = Math.max(0, ...game.options.map((o) => o.vote_count));
+            const cat = getGameCategory(game.category);
+            const isEditing = editingId === game.id;
+
             return (
               <li key={game.id} className="animate-inbox-pop">
                 <Card as="article" padding="md">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <p className="text-[0.75rem] font-extrabold text-violet-deep">
-                        {game.status === "active" ? "Live poll" : "Closed"} · {total} {total === 1 ? "vote" : "votes"}
+                        {cat.emoji} {cat.label} ·{" "}
+                        {game.status === "active" ? "Live" : "Closed"} · {total}{" "}
+                        {total === 1 ? "vote" : "votes"} · {game.options.length} movies
                       </p>
                       <h2 className="mt-0.5 text-[1.125rem] font-extrabold text-ink-primary">
                         {game.title}
                       </h2>
+                      {game.description ? (
+                        <p className="mt-0.5 text-[0.8125rem] text-ink-secondary">
+                          {game.description}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
-                  <ul className="mt-3 space-y-2">
+                  {/* Live question editor (movies stay locked!) */}
+                  {isEditing ? (
+                    <div className="mt-3 flex flex-col gap-2.5 rounded-2xl border border-violet-brand/35 bg-surface-soft p-3">
+                      <p className="text-[0.75rem] font-extrabold text-violet-deep">
+                        Edit live question · movies stay locked
+                      </p>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        aria-label="Edit poll question"
+                        className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-bold text-ink-primary focus:border-violet-brand focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        placeholder="Optional short note"
+                        aria-label="Edit poll description"
+                        className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-medium text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
+                      />
+                      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                        {GAME_CATEGORIES.map((c) => (
+                          <button
+                            key={`edit-cat-${c.id}`}
+                            type="button"
+                            onClick={() => setEditCategory(c.id)}
+                            className={`shrink-0 rounded-full border px-2.5 py-1 text-[0.6875rem] font-extrabold cursor-pointer ${
+                              editCategory === c.id
+                                ? "border-ink-primary bg-ink-primary text-white"
+                                : "border-surface-border bg-white text-ink-secondary"
+                            }`}
+                          >
+                            {c.emoji} {c.label}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="flex cursor-pointer items-center justify-between gap-2 text-[0.8125rem] font-bold text-ink-primary">
+                        <span>Show live results before voting</span>
+                        <input
+                          type="checkbox"
+                          checked={editShowResults}
+                          onChange={(e) => setEditShowResults(e.target.checked)}
+                          className="h-4.5 w-4.5 accent-violet-brand"
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="md"
+                          onClick={() => setEditingId(null)}
+                          disabled={savingEdit}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="md"
+                          onClick={() => saveEdit(game.id)}
+                          disabled={savingEdit}
+                        >
+                          {savingEdit ? "Saving..." : "Save"}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <ul className="mt-3 space-y-1.5">
                     {game.options.map((opt) => {
-                      const pct = total > 0 ? Math.round((opt.vote_count / total) * 100) : 0;
+                      const pct =
+                        total > 0 ? Math.round((opt.vote_count / total) * 100) : 0;
+                      const isLeader = maxVotes > 0 && opt.vote_count === maxVotes;
+                      const thumb = getPosterDisplayUrl(
+                        opt.poster_path,
+                        opt.custom_poster_url,
+                        "w92"
+                      );
                       return (
-                        <li key={opt.id} className="rounded-xl bg-surface-soft p-2.5">
-                          <div className="flex items-center justify-between gap-2 text-[0.875rem] font-bold">
-                            <span className="truncate text-ink-primary">{opt.title}</span>
-                            <span className="shrink-0 text-violet-deep">{pct}% ({opt.vote_count})</span>
+                        <li
+                          key={opt.id}
+                          className={`rounded-xl p-2 ${
+                            isLeader ? "bg-surface-tint" : "bg-surface-soft"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-[0.875rem] font-bold">
+                            {thumb ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={thumb}
+                                alt=""
+                                loading="lazy"
+                                className="h-8 w-5.5 shrink-0 rounded-sm object-cover"
+                              />
+                            ) : null}
+                            <span className="min-w-0 flex-1 truncate text-ink-primary">
+                              {isLeader ? "★ " : ""}
+                              {opt.title}
+                            </span>
+                            <span className="shrink-0 text-violet-deep">
+                              {pct}% ({opt.vote_count})
+                            </span>
                           </div>
-                          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white">
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white">
                             <div
-                              className="vote-bar-fill h-full rounded-full bg-violet-brand"
+                              className={`vote-bar-fill h-full rounded-full ${
+                                isLeader ? "bg-coral-brand" : "bg-violet-brand"
+                              }`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -475,18 +1040,38 @@ export function MovieGamesHub({
                       variant="secondary"
                       size="md"
                       fullWidth
-                      onClick={() => handleExportStory(game)}
-                      disabled={exportingId === game.id}
+                      onClick={() =>
+                        setStoryGame({
+                          slug: game.slug,
+                          title: game.title,
+                          description: game.description,
+                          category: game.category,
+                          options: game.options,
+                        })
+                      }
                     >
-                      {exportingId === game.id ? "Creating card..." : "Download Story battle card"}
+                      Story card (Grid / VS / List)
                     </Button>
                     <div className="grid grid-cols-2 gap-2">
                       <Link
                         href={`/g/${game.slug}`}
-                        className={buttonClasses({ variant: "secondary", size: "md" })}
+                        className={buttonClasses({
+                          variant: "secondary",
+                          size: "md",
+                        })}
                       >
                         Open poll
                       </Link>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        onClick={() => startEdit(game)}
+                      >
+                        Edit question
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <Button
                         type="button"
                         variant="ghost"
@@ -495,16 +1080,26 @@ export function MovieGamesHub({
                       >
                         {game.status === "active" ? "Close poll" : "Reopen"}
                       </Button>
+                      {confirmDeleteId === game.id ? (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="md"
+                          onClick={() => handleDelete(game.id)}
+                        >
+                          Confirm delete
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="md"
+                          onClick={() => setConfirmDeleteId(game.id)}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </div>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="md"
-                      fullWidth
-                      onClick={() => handleDelete(game.id)}
-                    >
-                      Delete game
-                    </Button>
                   </div>
                 </Card>
               </li>
@@ -512,6 +1107,14 @@ export function MovieGamesHub({
           })}
         </ul>
       )}
+
+      <MovieStoryCardModal
+        open={storyGame !== null}
+        username={username}
+        game={storyGame}
+        onClose={() => setStoryGame(null)}
+        onExported={() => setStatus("Story card ready for Instagram!")}
+      />
     </div>
   );
 }

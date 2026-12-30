@@ -1,7 +1,44 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+const PROTECTED_PREFIXES = ["/setup", "/my-link", "/inbox", "/games", "/settings"];
+
+function isProtectedPath(path: string): boolean {
+  return PROTECTED_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+function hasSupabaseAuthCookie(request: NextRequest): boolean {
+  return request.cookies.getAll().some((cookie) => cookie.name.startsWith("sb-"));
+}
+
+function redirectToLogin(request: NextRequest, baseResponse?: NextResponse) {
+  const loginUrl = request.nextUrl.clone();
+  loginUrl.pathname = "/signup";
+  loginUrl.search = "?mode=login";
+  const redirectResponse = NextResponse.redirect(loginUrl);
+  if (baseResponse) {
+    for (const cookie of baseResponse.cookies.getAll()) {
+      redirectResponse.cookies.set(cookie);
+    }
+    for (const header of ["cache-control", "expires", "pragma"]) {
+      const value = baseResponse.headers.get(header);
+      if (value) redirectResponse.headers.set(header, value);
+    }
+  }
+  return redirectResponse;
+}
+
 export async function updateSession(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+
+  // Fast path: skip Supabase network call when no auth cookie is present.
+  if (!hasSupabaseAuthCookie(request)) {
+    if (isProtectedPath(path)) {
+      return redirectToLogin(request);
+    }
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -36,31 +73,12 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  // Always verify tokens via getClaims() on the server; never trust getSession().
+  // Verify tokens via getClaims() on the server; never trust getSession().
   const { data } = await supabase.auth.getClaims();
   const isAuthenticated = Boolean(data?.claims?.sub);
-  const path = request.nextUrl.pathname;
 
-  if (
-    !isAuthenticated &&
-    (path.startsWith("/setup") ||
-      path.startsWith("/my-link") ||
-      path.startsWith("/inbox") ||
-      path.startsWith("/games") ||
-      path.startsWith("/settings"))
-  ) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/signup";
-    loginUrl.search = "?mode=login";
-    const redirectResponse = NextResponse.redirect(loginUrl);
-    for (const cookie of supabaseResponse.cookies.getAll()) {
-      redirectResponse.cookies.set(cookie);
-    }
-    for (const header of ["cache-control", "expires", "pragma"]) {
-      const value = supabaseResponse.headers.get(header);
-      if (value) redirectResponse.headers.set(header, value);
-    }
-    return redirectResponse;
+  if (!isAuthenticated && isProtectedPath(path)) {
+    return redirectToLogin(request, supabaseResponse);
   }
 
   return supabaseResponse;

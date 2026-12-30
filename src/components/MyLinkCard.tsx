@@ -44,6 +44,7 @@ export function MyLinkCard({
   const [promptImageUrl, setPromptImageUrl] = useState<string | null>(
     initialPromptImageUrl ?? null
   );
+  const [swapTick, setSwapTick] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [setupError, setSetupError] = useState("");
@@ -134,7 +135,12 @@ export function MyLinkCard({
         </div>
 
         <h1 className="mt-2 text-section text-ink-primary">Your personal link</h1>
-        <p className="mt-1.5 text-[0.9375rem] font-medium text-ink-secondary">
+        <p
+          key={`mylink-q-${swapTick}`}
+          className={`mt-1.5 text-[0.9375rem] font-medium text-ink-secondary ${
+            swapTick > 0 ? "animate-question-swap" : ""
+          }`}
+        >
           “{prompt}”
         </p>
 
@@ -233,12 +239,27 @@ export function MyLinkCard({
               size="md"
               fullWidth
               onClick={() => {
-                setPrompt(pickRandomPrompt(prompt));
+                setPrompt((curr) => pickRandomPrompt(curr));
+                setSwapTick((t) => t + 1);
                 setSetupError("");
               }}
               disabled={savingPrompt}
             >
-              Try a random question
+              <svg
+                key={`mylink-spin-${swapTick}`}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className={swapTick > 0 ? "animate-spin-once" : ""}
+              >
+                <path
+                  d="M12 3L14.2 8.8L20 11L14.2 13.2L12 19L9.8 13.2L4 11L9.8 8.8L12 3Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span>Change question</span>
             </Button>
 
             <PromptPicker
@@ -248,6 +269,7 @@ export function MyLinkCard({
               onChangeImageUrl={setPromptImageUrl}
               userId={userId}
               disabled={savingPrompt}
+              compact={true}
             />
 
             <Button type="submit" variant="primary" size="md" fullWidth disabled={savingPrompt}>

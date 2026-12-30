@@ -33,10 +33,12 @@ async function GamesLoader() {
       .eq("read", false),
     supabase
       .from("movie_games")
-      .select("id, slug, title, status, created_at, movie_game_options(id, title, year, poster_path, position, vote_count)")
+      .select(
+        "id, slug, title, status, category, description, show_results_before_vote, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count)"
+      )
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(20),
+      .limit(30),
   ]);
 
   if (!profile) {
@@ -48,6 +50,9 @@ async function GamesLoader() {
     slug: g.slug,
     title: g.title,
     status: g.status as "active" | "closed",
+    category: (g.category as OwnedMovieGame["category"]) || "movie_night",
+    description: g.description ?? null,
+    show_results_before_vote: Boolean(g.show_results_before_vote),
     created_at: g.created_at,
     options: Array.isArray(g.movie_game_options)
       ? [...g.movie_game_options].sort((a, b) => a.position - b.position)

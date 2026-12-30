@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { StoryCardModal } from "@/components/StoryCardModal";
@@ -48,7 +47,6 @@ interface InboxListProps {
 }
 
 export function InboxList({ username, userId, initialMessages }: InboxListProps) {
-  const router = useRouter();
   const [messages, setMessages] = useState<InboxMessage[]>(initialMessages);
   const [refreshing, setRefreshing] = useState(false);
   const [statusNote, setStatusNote] = useState("");
@@ -100,7 +98,6 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
         return;
       }
       setMessages(data || []);
-      router.refresh();
     } finally {
       setRefreshing(false);
     }
@@ -149,7 +146,6 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
         setMessages((prev) =>
           prev.map((m) => (m.id === targetId ? { ...m, read: true } : m))
         );
-        router.refresh();
       }
     }
   }
@@ -205,7 +201,6 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
       }
 
       closeDialog();
-      router.refresh();
     } finally {
       setBusyId(null);
     }

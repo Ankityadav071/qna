@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button } from "@/components/Button";
 import { PromptBadge } from "@/components/PromptBadge";
 import {
   PROMPT_ICONS,
@@ -17,6 +16,7 @@ interface PromptPickerProps {
   onChangeImageUrl?: (url: string | null) => void;
   userId?: string;
   disabled?: boolean;
+  compact?: boolean;
 }
 
 export function PromptPicker({
@@ -26,6 +26,7 @@ export function PromptPicker({
   onChangeImageUrl,
   userId,
   disabled = false,
+  compact = false,
 }: PromptPickerProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -45,7 +46,7 @@ export function PromptPicker({
         .upload(path, blob, { contentType, upsert: true });
 
       if (error) {
-        setUploadError("Could not upload image. Please try a PNG, JPEG, or WebP.");
+        setUploadError("Could not upload image. Try a PNG, JPEG, or WebP.");
         return;
       }
 
@@ -54,7 +55,9 @@ export function PromptPicker({
         .getPublicUrl(path);
       onChangeImageUrl(pub.publicUrl);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Could not process image.");
+      setUploadError(
+        err instanceof Error ? err.message : "Could not process image."
+      );
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -64,58 +67,47 @@ export function PromptPicker({
   const canUpload = Boolean(userId && onChangeImageUrl);
 
   return (
-    <div className="space-y-3">
+    <div className={compact ? "space-y-2.5" : "space-y-3"}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[0.875rem] font-bold text-ink-primary">
-          Icon or custom image
+          Badge icon
         </span>
-        {imageUrl && onChangeImageUrl ? (
-          <button
-            type="button"
-            onClick={() => onChangeImageUrl(null)}
-            disabled={disabled || uploading}
-            className="min-h-11 px-2 text-[0.8125rem] font-bold text-danger underline underline-offset-4 cursor-pointer"
-          >
-            Remove image
-          </button>
-        ) : null}
-      </div>
-
-      {canUpload ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-surface-border-strong bg-surface-soft p-3">
-          <PromptBadge
-            icon={selectedIcon}
-            imageUrl={imageUrl}
-            size="md"
-            alt="Current question icon"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-[0.875rem] font-bold text-ink-primary">
-              {imageUrl ? "Custom image active" : "Upload a custom image"}
-            </p>
-            <p className="text-[0.75rem] text-ink-muted">
-              PNG, JPG, or WebP · resized to 160×160
-            </p>
-          </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={handleFileChange}
-            className="sr-only"
-            id="prompt-image-input"
-          />
-          <Button
-            type="button"
-            variant={imageUrl ? "secondary" : "primary"}
-            size="md"
-            onClick={() => fileRef.current?.click()}
-            disabled={disabled || uploading}
-          >
-            {uploading ? "Uploading..." : imageUrl ? "Change image" : "Choose image"}
-          </Button>
+        <div className="flex items-center gap-1.5">
+          {imageUrl && onChangeImageUrl ? (
+            <button
+              type="button"
+              onClick={() => onChangeImageUrl(null)}
+              disabled={disabled || uploading}
+              className="min-h-9 rounded-full px-2.5 text-[0.75rem] font-bold text-danger hover:bg-danger-bg cursor-pointer"
+            >
+              Remove
+            </button>
+          ) : null}
+          {canUpload ? (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleFileChange}
+                className="sr-only"
+                id={compact ? "setup-prompt-image-input" : "prompt-image-input"}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={disabled || uploading}
+                className="press-tactile inline-flex min-h-9 items-center gap-1.5 rounded-full border border-surface-border-strong bg-surface-soft px-3 text-[0.75rem] font-extrabold text-violet-deep hover:bg-[#eee8f9] cursor-pointer"
+              >
+                <span aria-hidden="true">+</span>
+                <span>
+                  {uploading ? "Uploading…" : imageUrl ? "Change photo" : "Photo"}
+                </span>
+              </button>
+            </>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       {uploadError ? (
         <p role="alert" className="text-[0.8125rem] font-semibold text-danger">
@@ -123,12 +115,12 @@ export function PromptPicker({
         </p>
       ) : null}
 
-      <p className="text-[0.75rem] font-bold text-ink-muted">
-        Or pick a quick icon
-      </p>
-
       <div
-        className="grid grid-cols-4 gap-2"
+        className={
+          compact
+            ? "flex items-center gap-2 overflow-x-auto pb-1"
+            : "grid grid-cols-4 gap-2"
+        }
         role="radiogroup"
         aria-label="Choose a question icon"
       >
@@ -146,16 +138,20 @@ export function PromptPicker({
                 onSelectIcon(icon.id);
                 if (imageUrl && onChangeImageUrl) onChangeImageUrl(null);
               }}
-              className={`press-tactile flex flex-col items-center justify-center gap-1 rounded-2xl border p-2 cursor-pointer ${
+              className={`press-tactile flex shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border cursor-pointer ${
+                compact ? "h-14 w-14 p-1.5" : "p-2"
+              } ${
                 isSelected
                   ? "border-ink-primary bg-surface-soft ring-2 ring-ink-primary/20"
                   : "border-surface-border bg-white hover:bg-surface-soft/70"
               }`}
             >
               <PromptBadge icon={icon.id} size="sm" />
-              <span className="text-[0.6875rem] font-bold text-ink-secondary">
-                {icon.label}
-              </span>
+              {!compact ? (
+                <span className="text-[0.6875rem] font-bold text-ink-secondary">
+                  {icon.label}
+                </span>
+              ) : null}
             </button>
           );
         })}

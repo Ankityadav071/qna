@@ -6,6 +6,7 @@ import { Card } from "@/components/Card";
 import { PromptBadge } from "@/components/PromptBadge";
 import { BRAND_NAME } from "@/lib/brand";
 import {
+  getStoryTheme,
   renderStoryCardBlob,
   STORY_THEMES,
   type StoryThemeId,
@@ -34,6 +35,8 @@ export function StoryCardModal({
 }: StoryCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [theme, setTheme] = useState<StoryThemeId>("sunset");
+  const [includeReplyBox, setIncludeReplyBox] = useState(kind === "reply");
+  const [replyText, setReplyText] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -47,11 +50,13 @@ export function StoryCardModal({
     }
   }, [open]);
 
-  const activeTheme =
-    STORY_THEMES.find((t) => t.id === theme) ?? STORY_THEMES[0];
+  const activeTheme = getStoryTheme(theme);
+  const activeReply = kind === "reply" && includeReplyBox ? replyText.trim() : "";
 
   const filename =
-    kind === "share" ? `story-card-${username}.png` : `reply-story-${username}.png`;
+    kind === "share"
+      ? `story-card-${username}.png`
+      : `reply-story-${username}.png`;
 
   async function handleDownload() {
     setBusy(true);
@@ -61,6 +66,7 @@ export function StoryCardModal({
         kind,
         username,
         text,
+        replyText: activeReply,
         theme,
         promptImageUrl,
       });
@@ -89,6 +95,7 @@ export function StoryCardModal({
         kind,
         username,
         text,
+        replyText: activeReply,
         theme,
         promptImageUrl,
       });
@@ -126,7 +133,7 @@ export function StoryCardModal({
       }}
     >
       {open ? (
-        <Card padding="md" className="text-center">
+        <Card padding="md" className="max-h-[90dvh] overflow-y-auto text-center">
           <div className="flex items-center justify-between gap-2">
             <h1
               id="story-modal-title"
@@ -146,54 +153,142 @@ export function StoryCardModal({
 
           {/* Instant zero-lag HTML/CSS preview; 1080x1920 PNG is rendered only on export */}
           <div
-            className="mx-auto mt-3 flex aspect-[9/16] w-[198px] flex-col items-center justify-between rounded-[20px] px-3 py-5 shadow-[var(--shadow-note)] border border-surface-border"
+            className="mx-auto mt-3 flex aspect-[9/16] w-[198px] flex-col items-center justify-between rounded-[20px] px-3 py-4 shadow-[var(--shadow-note)] border border-surface-border"
             style={{ background: activeTheme.previewCss }}
             aria-label="Live preview of 1080 by 1920 story card"
           >
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[0.6875rem] font-extrabold text-ink-primary shadow-sm">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[0.625rem] font-extrabold text-ink-primary shadow-sm">
               <span
-                className="inline-block h-2.5 w-2.5 rounded-full"
+                className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: activeTheme.badgeColor }}
                 aria-hidden="true"
               />
               <span>{BRAND_NAME}</span>
             </div>
 
-            <div className="flex w-full flex-col items-center gap-2 rounded-2xl bg-white px-3 py-4 text-center shadow-sm">
-              <PromptBadge
-                icon={promptIcon}
-                imageUrl={promptImageUrl}
-                size="sm"
-              />
-              <p
-                className="text-[0.625rem] font-extrabold"
-                style={{ color: activeTheme.badgeColor }}
-              >
-                {kind === "share" ? `@${username}` : `anon for @${username}`}
-              </p>
-              <p className="line-clamp-4 text-[0.75rem] leading-[1.3] font-extrabold text-ink-primary">
-                {text}
-              </p>
+            <div className="flex w-full flex-col items-center gap-1.5">
+              <div className="flex w-full flex-col items-center gap-1.5 rounded-2xl bg-white px-3 py-3 text-center shadow-sm">
+                {kind === "share" ? (
+                  <PromptBadge
+                    icon={promptIcon}
+                    imageUrl={promptImageUrl}
+                    size="sm"
+                  />
+                ) : null}
+                <p
+                  className="text-[0.5625rem] font-extrabold"
+                  style={{ color: activeTheme.badgeColor }}
+                >
+                  {kind === "share" ? `@${username}` : `anon for @${username}`}
+                </p>
+                <p className="line-clamp-4 text-[0.6875rem] leading-[1.3] font-extrabold text-ink-primary">
+                  {text}
+                </p>
+              </div>
+
+              {kind === "reply" && includeReplyBox && activeReply ? (
+                <>
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: activeTheme.replyBg }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="w-full rounded-2xl px-3 py-2.5 text-center shadow-sm"
+                    style={{
+                      backgroundColor: activeTheme.replyBg,
+                      color: activeTheme.replyInk,
+                    }}
+                  >
+                    <p
+                      className="text-[0.5rem] font-extrabold"
+                      style={{
+                        color:
+                          activeTheme.id === "midnight"
+                            ? activeTheme.badgeColor
+                            : "#FFB443",
+                      }}
+                    >
+                      @{username} replies
+                    </p>
+                    <p className="mt-0.5 line-clamp-4 text-[0.625rem] leading-[1.3] font-bold">
+                      {activeReply}
+                    </p>
+                  </div>
+                </>
+              ) : null}
             </div>
 
-            <div className="w-full space-y-2 text-center">
+            <div className="w-full space-y-1.5 text-center">
               {kind === "share" ? (
-                <div className="mx-auto w-[86%] rounded-full border border-dashed border-ink-primary/60 bg-white/45 px-2 py-1 text-[0.5625rem] font-extrabold text-ink-primary">
+                <div
+                  className="mx-auto w-[86%] rounded-full border border-dashed px-2 py-1 text-[0.5rem] font-extrabold"
+                  style={{
+                    backgroundColor: activeTheme.guideBg,
+                    borderColor: activeTheme.guideBorder,
+                    color: activeTheme.id === "midnight" ? "#FFFFFF" : "#181126",
+                  }}
+                >
                   Link sticker here
                 </div>
-              ) : (
-                <p className="text-[0.5625rem] font-extrabold text-ink-primary/90">
+              ) : !activeReply ? (
+                <p
+                  className="text-[0.5rem] font-extrabold"
+                  style={{ color: activeTheme.footerInk }}
+                >
                   Reply right below
                 </p>
-              )}
-              <p className="text-[0.5rem] font-bold text-ink-primary/75">
+              ) : null}
+              <p
+                className="text-[0.5rem] font-bold"
+                style={{ color: activeTheme.footerInk }}
+              >
                 18+ · {BRAND_NAME}
               </p>
             </div>
           </div>
 
+          {kind === "reply" ? (
+            <div className="mt-3 rounded-2xl border border-surface-border bg-surface-soft p-3 text-left">
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="text-[0.8125rem] font-extrabold text-ink-primary">
+                  Add my reply box
+                </span>
+                <input
+                  type="checkbox"
+                  checked={includeReplyBox}
+                  onChange={(e) => {
+                    setIncludeReplyBox(e.target.checked);
+                    setFeedback("");
+                  }}
+                  className="h-4.5 w-4.5 accent-violet-brand"
+                />
+              </label>
+
+              {includeReplyBox ? (
+                <div className="mt-2">
+                  <textarea
+                    rows={2}
+                    maxLength={180}
+                    value={replyText}
+                    onChange={(e) => {
+                      setReplyText(e.target.value);
+                      setFeedback("");
+                    }}
+                    placeholder="Write your answer right onto the card..."
+                    aria-label="Your reply to show on the story card"
+                    className="w-full resize-none rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] leading-[1.35] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none focus:ring-2 focus:ring-violet-brand/25"
+                  />
+                  <p className="mt-1 text-right text-[0.6875rem] font-semibold text-ink-muted">
+                    {replyText.length}/180
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div
-            className="mt-4 flex flex-wrap items-center justify-center gap-2"
+            className="mt-3 flex flex-wrap items-center justify-center gap-1.5"
             role="radiogroup"
             aria-label="Story card theme"
           >
@@ -209,14 +304,14 @@ export function StoryCardModal({
                     setTheme(item.id);
                     setFeedback("");
                   }}
-                  className={`press-tactile inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.8125rem] font-bold cursor-pointer ${
+                  className={`press-tactile inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-bold cursor-pointer ${
                     selected
                       ? "border-ink-primary bg-ink-primary text-white"
                       : "border-surface-border-strong bg-surface-soft text-ink-primary"
                   }`}
                 >
                   <span
-                    className="h-3.5 w-3.5 rounded-full border border-white/70"
+                    className="h-3 w-3 rounded-full border border-white/70"
                     style={{ background: item.previewCss }}
                     aria-hidden="true"
                   />
