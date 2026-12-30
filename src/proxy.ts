@@ -5,9 +5,12 @@ export async function proxy(request: NextRequest) {
   return await updateSession(request);
 }
 
-// Run auth session checks only on authenticated routes so public pages stay instant.
+// Run auth session checks on authenticated routes plus / and /signup
+// so returning signed-in users skip the landing/login screen automatically.
 export const config = {
   matcher: [
+    "/",
+    "/signup",
     "/setup/:path*",
     "/my-link/:path*",
     "/inbox/:path*",

@@ -1,7 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  applyRememberCookieOptions,
+  isRememberEnabledFromCookieList,
+} from "@/lib/supabase/auth-cookie";
 
-const PROTECTED_PREFIXES = ["/setup", "/my-link", "/inbox", "/games", "/tiers", "/settings"];
+const PROTECTED_PREFIXES = [
+  "/setup",
+  "/my-link",
+  "/inbox",
+  "/games",
+  "/tiers",
+  "/settings",
+  "/reports",
+];
+
+const AUTH_ENTRY_PATHS = new Set(["/", "/signup"]);
 
 function isProtectedPath(path: string): boolean {
   return PROTECTED_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -11,21 +25,40 @@ function hasSupabaseAuthCookie(request: NextRequest): boolean {
   return request.cookies.getAll().some((cookie) => cookie.name.startsWith("sb-"));
 }
 
+function withCopiedCookiesAndHeaders(
+  target: NextResponse,
+  baseResponse?: NextResponse
+): NextResponse {
+  if (baseResponse) {
+    for (const cookie of baseResponse.cookies.getAll()) {
+      target.cookies.set(cookie);
+    }
+    for (const header of ["cache-control", "expires", "pragma"]) {
+      const value = baseResponse.headers.get(header);
+      if (value) target.headers.set(header, value);
+    }
+  }
+  return target;
+}
+
 function redirectToLogin(request: NextRequest, baseResponse?: NextResponse) {
   const loginUrl = request.nextUrl.clone();
   loginUrl.pathname = "/signup";
   loginUrl.search = "?mode=login";
-  const redirectResponse = NextResponse.redirect(loginUrl);
-  if (baseResponse) {
-    for (const cookie of baseResponse.cookies.getAll()) {
-      redirectResponse.cookies.set(cookie);
-    }
-    for (const header of ["cache-control", "expires", "pragma"]) {
-      const value = baseResponse.headers.get(header);
-      if (value) redirectResponse.headers.set(header, value);
-    }
-  }
-  return redirectResponse;
+  return withCopiedCookiesAndHeaders(
+    NextResponse.redirect(loginUrl),
+    baseResponse
+  );
+}
+
+function redirectToApp(request: NextRequest, baseResponse?: NextResponse) {
+  const appUrl = request.nextUrl.clone();
+  appUrl.pathname = "/my-link";
+  appUrl.search = "";
+  return withCopiedCookiesAndHeaders(
+    NextResponse.redirect(appUrl),
+    baseResponse
+  );
 }
 
 export async function updateSession(request: NextRequest) {
@@ -50,6 +83,8 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
+  const remember = isRememberEnabledFromCookieList(request.cookies.getAll());
+
   // Always create a fresh client per request for Fluid compute safety.
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
     cookies: {
@@ -64,7 +99,11 @@ export async function updateSession(request: NextRequest) {
           request,
         });
         cookiesToSet.forEach(({ name, value, options }) =>
-          supabaseResponse.cookies.set(name, value, options)
+          supabaseResponse.cookies.set(
+            name,
+            value,
+            applyRememberCookieOptions(options, remember)
+          )
         );
         Object.entries(headers).forEach(([key, value]) =>
           supabaseResponse.headers.set(key, value)
@@ -79,6 +118,16 @@ export async function updateSession(request: NextRequest) {
 
   if (!isAuthenticated && isProtectedPath(path)) {
     return redirectToLogin(request, supabaseResponse);
+  }
+
+  // Keep signed-in users logged in seamlessly: never re-show landing or login forms.
+  if (
+    isAuthenticated &&
+    AUTH_ENTRY_PATHS.has(path) &&
+    !request.nextUrl.searchParams.has("force") &&
+    !request.nextUrl.searchParams.has("error")
+  ) {
+    return redirectToApp(request, supabaseResponse);
   }
 
   return supabaseResponse;

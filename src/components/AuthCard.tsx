@@ -6,6 +6,11 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
+import {
+  LAST_EMAIL_STORAGE_KEY,
+  readRememberPreferenceClient,
+  writeRememberPreference,
+} from "@/lib/supabase/auth-cookie";
 import { createClient } from "@/lib/supabase/client";
 import {
   forgotPasswordSchema,
@@ -45,6 +50,7 @@ export function AuthCard() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [checkedUsername, setCheckedUsername] = useState<{
     value: string;
@@ -56,6 +62,24 @@ export function AuthCard() {
   );
   const [notice, setNotice] = useState<string>("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const remembered = readRememberPreferenceClient();
+      setRememberMe(remembered);
+      if (remembered) {
+        try {
+          const savedEmail = window.localStorage.getItem(LAST_EMAIL_STORAGE_KEY);
+          if (savedEmail) {
+            setEmail((curr) => curr || savedEmail);
+          }
+        } catch {
+          // Storage may be blocked in private browsing modes.
+        }
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const cleanUsername = normalizeUsername(username);
   let usernameStatus: UsernameStatus = "idle";
@@ -156,7 +180,8 @@ export function AuthCard() {
 
     setSubmitting(true);
     try {
-      const supabase = createClient();
+      writeRememberPreference(true);
+      const supabase = createClient({ remember: true });
       const { data, error } = await supabase.auth.signUp({
         email: parsed.data.email,
         password: parsed.data.password,
@@ -178,7 +203,14 @@ export function AuthCard() {
         } else {
           setFormError(error.message);
         }
+        setSubmitting(false);
         return;
+      }
+
+      try {
+        window.localStorage.setItem(LAST_EMAIL_STORAGE_KEY, parsed.data.email);
+      } catch {
+        // Storage may be blocked in private browsing modes.
       }
 
       if (data.session) {
@@ -215,7 +247,8 @@ export function AuthCard() {
 
     setSubmitting(true);
     try {
-      const supabase = createClient();
+      writeRememberPreference(rememberMe);
+      const supabase = createClient({ remember: rememberMe });
       const { data, error } = await supabase.auth.signInWithPassword({
         email: parsed.data.email,
         password: parsed.data.password,
@@ -230,6 +263,16 @@ export function AuthCard() {
         }
         setSubmitting(false);
         return;
+      }
+
+      try {
+        if (rememberMe) {
+          window.localStorage.setItem(LAST_EMAIL_STORAGE_KEY, parsed.data.email);
+        } else {
+          window.localStorage.removeItem(LAST_EMAIL_STORAGE_KEY);
+        }
+      } catch {
+        // Storage may be blocked in private browsing modes.
       }
 
       // Full navigation ensures fresh Supabase auth cookies reach proxy.ts and /my-link.
@@ -467,13 +510,19 @@ export function AuthCard() {
             Sign in with your email. We’ll show your @username and link right after.
           </p>
 
-          <form onSubmit={handleLogin} className="mt-5 flex flex-col gap-4" noValidate>
+          <form
+            method="post"
+            autoComplete="on"
+            onSubmit={handleLogin}
+            className="mt-5 flex flex-col gap-4"
+            noValidate
+          >
             <FieldInput
               id="login-email"
               label="Email"
               name="email"
               type="email"
-              autoComplete="email"
+              autoComplete="username email"
               placeholder="you@example.com"
               value={email}
               onChange={(e) => {
@@ -516,6 +565,37 @@ export function AuthCard() {
                 </button>
               </div>
             </div>
+
+            <label
+              htmlFor="login-remember"
+              className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-surface-border bg-surface-soft px-3.5 py-2.5"
+            >
+              <input
+                id="login-remember"
+                name="remember"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setRememberMe(next);
+                  writeRememberPreference(next);
+                  if (!next) {
+                    try {
+                      window.localStorage.removeItem(LAST_EMAIL_STORAGE_KEY);
+                    } catch {
+                      // Storage may be blocked in private browsing modes.
+                    }
+                  }
+                }}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-violet-brand"
+              />
+              <span className="text-[0.875rem] leading-[1.35] font-semibold text-ink-primary">
+                Remember me on this device
+                <span className="block text-[0.75rem] font-medium text-ink-muted">
+                  Stay signed in automatically next time you open the link.
+                </span>
+              </span>
+            </label>
 
             {formError ? (
               <p
