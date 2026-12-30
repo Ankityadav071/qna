@@ -2,17 +2,46 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { FieldTextarea } from "@/components/Field";
 import { PromptBadge } from "@/components/PromptBadge";
 import { PromptPicker } from "@/components/PromptPicker";
 import { StoryCardModal } from "@/components/StoryCardModal";
-import { DEFAULT_PROMPT, DEFAULT_SITE_URL } from "@/lib/brand";
+import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { type PromptIconId } from "@/lib/prompt-icons";
-import { pickRandomPrompt } from "@/lib/random-prompts";
+import {
+  pickRandomPrompt,
+  PROMPT_MOODS,
+  type PromptMood,
+} from "@/lib/random-prompts";
 import { createClient } from "@/lib/supabase/client";
+
+export interface OwnedQuestion {
+  id: string;
+  slug: string;
+  text: string;
+  prompt_icon: string;
+  prompt_image_url: string | null;
+  is_active: boolean;
+  is_primary: boolean;
+  created_at: string;
+}
+
+interface LiveGameRef {
+  id: string;
+  slug: string;
+  title: string;
+  mode: string;
+  status: string;
+  current_round: number;
+}
+
+interface LiveTierRef {
+  id: string;
+  slug: string;
+  title: string;
+  is_public: boolean;
+}
 
 interface MyLinkCardProps {
   userId: string;
@@ -21,11 +50,26 @@ interface MyLinkCardProps {
   paused: boolean;
   initialPromptIcon?: string | null;
   initialPromptImageUrl?: string | null;
+  initialQuestions: OwnedQuestion[];
+  liveGames: LiveGameRef[];
+  liveTierLists: LiveTierRef[];
 }
 
 const emptySubscribe = () => () => {};
 const getClientOrigin = () => window.location.origin;
-const getServerOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
+const getServerOrigin = () =>
+  process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
+
+function makeSlug(): string {
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
+  let out = "";
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  for (let i = 0; i < bytes.length; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
 
 export function MyLinkCard({
   userId,
@@ -34,334 +78,508 @@ export function MyLinkCard({
   paused,
   initialPromptIcon,
   initialPromptImageUrl,
+  initialQuestions,
+  liveGames,
+  liveTierLists,
 }: MyLinkCardProps) {
-  const router = useRouter();
-  const origin = useSyncExternalStore(emptySubscribe, getClientOrigin, getServerOrigin);
-  const [prompt, setPrompt] = useState(initialPrompt);
-  const [promptIcon, setPromptIcon] = useState<PromptIconId>(
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    getClientOrigin,
+    getServerOrigin
+  );
+  const [questions, setQuestions] = useState<OwnedQuestion[]>(initialQuestions);
+  const [draftText, setDraftText] = useState(initialPrompt);
+  const [draftIcon, setDraftIcon] = useState<PromptIconId>(
     (initialPromptIcon as PromptIconId) || "spark"
   );
-  const [promptImageUrl, setPromptImageUrl] = useState<string | null>(
+  const [draftImageUrl, setDraftImageUrl] = useState<string | null>(
     initialPromptImageUrl ?? null
   );
+  const [activeMood, setActiveMood] = useState<PromptMood | null>(null);
   const [swapTick, setSwapTick] = useState(0);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [savingPrompt, setSavingPrompt] = useState(false);
-  const [setupError, setSetupError] = useState("");
-  const [setupStatus, setSetupStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [storyTarget, setStoryTarget] = useState<{
+    text: string;
+    icon?: string | null;
+    imageUrl?: string | null;
+  } | null>(null);
 
-  const [copied, setCopied] = useState(false);
-  const [storyOpen, setStoryOpen] = useState(false);
-  const [statusNote, setStatusNote] = useState("");
-  const [signingOut, setSigningOut] = useState(false);
+  const hubUrl = `${origin}/${username}`;
+  const displayHub = `${origin.replace(/^https?:\/\//, "")}/${username}`;
 
-  const shareUrl = `${origin}/${username}`;
-  const displayUrl = `${origin.replace(/^https?:\/\//, "")}/${username}`;
+  function handleShuffle(mood?: PromptMood) {
+    setActiveMood(mood ?? null);
+    setDraftText((curr) => pickRandomPrompt(curr, mood));
+    setSwapTick((t) => t + 1);
+    setError("");
+  }
 
-  async function handleCopy() {
-    setStatusNote("");
+  async function copyText(key: string, value: string, msg: string) {
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setStatusNote("Link copied to your clipboard.");
-      window.setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setStatus(msg);
+      window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
-      setStatusNote("Select the link above and copy it manually.");
+      setStatus(`Copy manually: ${value}`);
     }
   }
 
-  async function handleSaveCustomPrompt(e: React.FormEvent<HTMLFormElement>) {
+  async function handleAddQuestion(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSetupError("");
-    setSetupStatus("");
-    const cleaned = prompt.trim();
+    setError("");
+    setStatus("");
+    const cleaned = draftText.trim();
     if (!cleaned) {
-      setSetupError("Write a short question first.");
+      setError("Write or shuffle a question first.");
       return;
     }
     if (cleaned.length > 140) {
-      setSetupError("Keep your question under 140 characters.");
+      setError("Keep your question under 140 characters.");
       return;
     }
-    setSavingPrompt(true);
+
+    setSaving(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase
-        .from("users")
-        .update({
-          prompt: cleaned,
-          prompt_icon: promptIcon,
-          prompt_image_url: promptImageUrl,
+      const slug = makeSlug();
+      const { data: created, error: insErr } = await supabase
+        .from("questions")
+        .insert({
+          user_id: userId,
+          slug,
+          text: cleaned,
+          prompt_icon: draftIcon,
+          prompt_image_url: draftImageUrl,
+          is_active: true,
+          is_primary: questions.length === 0,
         })
-        .eq("id", userId);
-      if (error) {
-        setSetupError("Could not save your question right now.");
+        .select(
+          "id, slug, text, prompt_icon, prompt_image_url, is_active, is_primary, created_at"
+        )
+        .single();
+
+      if (insErr || !created) {
+        setError("Could not create question right now.");
         return;
       }
-      setPrompt(cleaned);
-      setSetupStatus("Saved! Your link now shows this question and icon.");
-      setSetupOpen(false);
+
+      // Sync main users.prompt if this is the first question
+      if (questions.length === 0) {
+        await supabase
+          .from("users")
+          .update({
+            prompt: cleaned,
+            prompt_icon: draftIcon,
+            prompt_image_url: draftImageUrl,
+          })
+          .eq("id", userId);
+      }
+
+      setQuestions((prev) => [created, ...prev]);
+      setStatus("New question live! Share its link or story card below.");
+      setSwapTick((t) => t + 1);
     } finally {
-      setSavingPrompt(false);
+      setSaving(false);
     }
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-      router.push("/");
-      router.refresh();
-    } finally {
-      setSigningOut(false);
+  async function handleSetPrimary(q: OwnedQuestion) {
+    setError("");
+    setStatus("");
+    const supabase = createClient();
+    await supabase
+      .from("questions")
+      .update({ is_primary: false })
+      .eq("user_id", userId);
+    const { error: upErr } = await supabase
+      .from("questions")
+      .update({ is_primary: true, is_active: true })
+      .eq("id", q.id);
+    if (!upErr) {
+      await supabase
+        .from("users")
+        .update({
+          prompt: q.text,
+          prompt_icon: q.prompt_icon,
+          prompt_image_url: q.prompt_image_url,
+        })
+        .eq("id", userId);
+      setQuestions((prev) =>
+        prev.map((item) => ({
+          ...item,
+          is_primary: item.id === q.id,
+          is_active: item.id === q.id ? true : item.is_active,
+        }))
+      );
+      setStatus("Set as your main question!");
+    }
+  }
+
+  async function handleToggleActive(q: OwnedQuestion) {
+    const supabase = createClient();
+    const next = !q.is_active;
+    const { error: upErr } = await supabase
+      .from("questions")
+      .update({ is_active: next })
+      .eq("id", q.id);
+    if (!upErr) {
+      setQuestions((prev) =>
+        prev.map((item) =>
+          item.id === q.id ? { ...item, is_active: next } : item
+        )
+      );
+    }
+  }
+
+  async function handleDeleteQuestion(q: OwnedQuestion) {
+    if (q.is_primary) return;
+    const supabase = createClient();
+    const { error: delErr } = await supabase
+      .from("questions")
+      .delete()
+      .eq("id", q.id);
+    if (!delErr) {
+      setQuestions((prev) => prev.filter((item) => item.id !== q.id));
+      setStatus("Question removed. Old inbox replies keep their saved question label.");
     }
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <Card as="section" padding="lg" className="animate-hero-rise text-center">
-        <div className="flex items-center justify-center gap-2.5">
-          <PromptBadge
-            icon={promptIcon}
-            imageUrl={promptImageUrl}
-            size="sm"
-            alt={`@${username}'s question icon`}
-          />
-          <p className="text-[0.875rem] font-extrabold tracking-[0.01em] text-violet-deep">
-            @{username}
-            {paused ? " · Link paused" : ""}
-          </p>
+      {/* Main Question Generator Card */}
+      <Card as="section" padding="lg" className="animate-hero-rise">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <PromptBadge
+              icon={draftIcon}
+              imageUrl={draftImageUrl}
+              size="sm"
+              alt={`@${username}'s icon`}
+            />
+            <span className="text-[0.8125rem] font-extrabold text-violet-deep">
+              @{username}
+              {paused ? " · Paused" : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleShuffle()}
+            className="press-tactile inline-flex min-h-9 items-center gap-1.5 rounded-full bg-ink-primary px-3 text-[0.75rem] font-extrabold text-white hover:opacity-90 cursor-pointer"
+          >
+            <svg
+              key={`spin-${swapTick}`}
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className={swapTick > 0 ? "animate-spin-once" : ""}
+            >
+              <path
+                d="M12 3L14.2 8.8L20 11L14.2 13.2L12 19L9.8 13.2L4 11L9.8 8.8L12 3Z"
+                fill="currentColor"
+              />
+            </svg>
+            <span>Change question</span>
+          </button>
         </div>
 
-        <h1 className="mt-2 text-section text-ink-primary">Your personal link</h1>
-        <p
-          key={`mylink-q-${swapTick}`}
-          className={`mt-1.5 text-[0.9375rem] font-medium text-ink-secondary ${
-            swapTick > 0 ? "animate-question-swap" : ""
-          }`}
-        >
-          “{prompt}”
+        <h1 className="mt-3 text-section text-ink-primary">
+          Generate a question
+        </h1>
+        <p className="mt-1 text-[0.875rem] text-ink-secondary">
+          Launch multiple live questions — replies in Inbox stay neatly grouped by question.
         </p>
 
-        <div className="mt-4 rounded-2xl border border-surface-border-strong bg-surface-soft px-4 py-3 text-center">
-          <code
-            id="personal-link-text"
-            className="text-[0.9375rem] font-extrabold text-ink-primary break-all"
-          >
-            {displayUrl}
-          </code>
+        {/* Mood shuffle chips */}
+        <div
+          className="mt-3 flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Shuffle by mood"
+        >
+          {PROMPT_MOODS.map((mood) => (
+            <button
+              key={mood.id}
+              type="button"
+              onClick={() => handleShuffle(mood.id)}
+              className={`press-tactile inline-flex min-h-8 items-center rounded-full border px-2.5 text-[0.75rem] font-extrabold cursor-pointer ${
+                activeMood === mood.id
+                  ? "border-violet-brand bg-violet-brand text-white"
+                  : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+              }`}
+            >
+              {mood.label}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-4 flex flex-col gap-2.5">
-          <Button
-            type="button"
-            id="copy-link-btn"
-            variant="primary"
-            fullWidth
-            onClick={handleCopy}
-          >
-            {copied ? "Copied!" : "Copy my link"}
-          </Button>
-          <Button
-            type="button"
-            id="download-story-btn"
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => setStoryOpen(true)}
-          >
-            Customize & export story card
-          </Button>
-        </div>
-
-        {statusNote ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="animate-pop-badge mt-3 text-[0.8125rem] font-bold text-success"
-          >
-            {statusNote}
-          </p>
-        ) : null}
-      </Card>
-
-      <Card as="section" aria-labelledby="setup-prompt-heading" padding="md">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 id="setup-prompt-heading" className="text-[1.0625rem] font-extrabold text-ink-primary">
-              {prompt === DEFAULT_PROMPT ? "Set your custom question" : "Question & icon"}
-            </h2>
-            <p className="text-[0.8125rem] text-ink-muted">
-              Shown with your icon on your link page and story card.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            onClick={() => {
-              setSetupOpen((v) => !v);
-              setSetupStatus("");
-              setSetupError("");
-            }}
-          >
-            {setupOpen ? "Hide" : "Edit"}
-          </Button>
-        </div>
-
-        {setupStatus ? (
-          <p role="status" className="animate-pop-badge mt-2 text-[0.8125rem] font-bold text-success">
-            {setupStatus}
-          </p>
-        ) : null}
-
-        {setupOpen ? (
-          <form onSubmit={handleSaveCustomPrompt} className="mt-4 flex flex-col gap-4" noValidate>
-            <FieldTextarea
-              id="mylink-prompt"
-              label="Your custom question"
+        <form onSubmit={handleAddQuestion} className="mt-3 flex flex-col gap-3" noValidate>
+          <div className="relative">
+            <textarea
+              key={`qinput-${swapTick}`}
               rows={2}
               maxLength={140}
-              value={prompt}
+              value={draftText}
               onChange={(e) => {
-                setPrompt(e.target.value);
-                if (setupError) setSetupError("");
+                setDraftText(e.target.value);
+                if (error) setError("");
               }}
-              currentLength={prompt.length}
               placeholder="Ask friends anything..."
-              error={setupError}
+              aria-label="New question text"
+              className={`w-full resize-none rounded-2xl border border-surface-border-strong bg-white px-3.5 py-2.5 text-[1rem] leading-[1.35] font-bold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none focus:ring-2 focus:ring-violet-brand/25 ${
+                swapTick > 0 ? "animate-question-swap" : ""
+              }`}
             />
+            <span className="absolute right-3 bottom-2 text-[0.6875rem] font-semibold text-ink-muted">
+              {draftText.length}/140
+            </span>
+          </div>
 
+          <PromptPicker
+            selectedIcon={draftIcon}
+            onSelectIcon={setDraftIcon}
+            imageUrl={draftImageUrl}
+            onChangeImageUrl={setDraftImageUrl}
+            userId={userId}
+            disabled={saving}
+            compact={true}
+          />
+
+          {error ? (
+            <p role="alert" className="text-[0.8125rem] font-semibold text-danger">
+              {error}
+            </p>
+          ) : null}
+
+          {status ? (
+            <p
+              role="status"
+              aria-live="polite"
+              className="animate-pop-badge text-[0.8125rem] font-bold text-success"
+            >
+              {status}
+            </p>
+          ) : null}
+
+          <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"
               variant="secondary"
               size="md"
-              fullWidth
-              onClick={() => {
-                setPrompt((curr) => pickRandomPrompt(curr));
-                setSwapTick((t) => t + 1);
-                setSetupError("");
-              }}
-              disabled={savingPrompt}
+              onClick={() =>
+                setStoryTarget({
+                  text: draftText.trim() || initialPrompt,
+                  icon: draftIcon,
+                  imageUrl: draftImageUrl,
+                })
+              }
             >
-              <svg
-                key={`mylink-spin-${swapTick}`}
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className={swapTick > 0 ? "animate-spin-once" : ""}
-              >
-                <path
-                  d="M12 3L14.2 8.8L20 11L14.2 13.2L12 19L9.8 13.2L4 11L9.8 8.8L12 3Z"
-                  fill="currentColor"
-                />
-              </svg>
-              <span>Change question</span>
+              Story sticker
             </Button>
-
-            <PromptPicker
-              selectedIcon={promptIcon}
-              onSelectIcon={setPromptIcon}
-              imageUrl={promptImageUrl}
-              onChangeImageUrl={setPromptImageUrl}
-              userId={userId}
-              disabled={savingPrompt}
-              compact={true}
-            />
-
-            <Button type="submit" variant="primary" size="md" fullWidth disabled={savingPrompt}>
-              {savingPrompt ? "Saving..." : "Save question & icon"}
+            <Button type="submit" variant="primary" size="md" disabled={saving}>
+              {saving ? "Posting..." : "Post question"}
             </Button>
-          </form>
-        ) : null}
+          </div>
+        </form>
       </Card>
 
-      <Card as="section" aria-labelledby="share-steps-heading" padding="md">
-        <h2 id="share-steps-heading" className="text-[1.0625rem] font-extrabold text-ink-primary">
-          How to share on Instagram
-        </h2>
-        <ol className="mt-3 flex flex-col gap-2.5 text-[0.9375rem] text-ink-secondary">
-          <li className="flex items-start gap-3">
-            <span
-              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-brand text-[0.75rem] font-extrabold text-white"
-              aria-hidden="true"
-            >
-              1
-            </span>
-            <span>
-              Tap <strong className="text-ink-primary">Copy my link</strong> and export your story card.
-            </span>
-          </li>
-          <li className="flex items-start gap-3">
-            <span
-              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-coral-brand text-[0.75rem] font-extrabold text-ink-primary"
-              aria-hidden="true"
-            >
-              2
-            </span>
-            <span>Open Instagram, create a Story, and select the exported card image.</span>
-          </li>
-          <li className="flex items-start gap-3">
-            <span
-              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-brand text-[0.75rem] font-extrabold text-ink-primary"
-              aria-hidden="true"
-            >
-              3
-            </span>
-            <span>
-              Tap Stickers → <strong className="text-ink-primary">Link</strong>, paste your link, and drop it in the box.
-            </span>
-          </li>
-        </ol>
-      </Card>
-
+      {/* Overall Live Hub Link */}
       <Card as="section" padding="md" className="text-center">
-        <div className="flex flex-col gap-2">
-          <Link
-            href={`/${username}`}
-            className={buttonClasses({
-              variant: "secondary",
-              size: "md",
-              fullWidth: true,
-            })}
-          >
-            Preview /{username}
-          </Link>
-          <Link
-            href="/inbox"
-            className={buttonClasses({
-              variant: "primary",
-              size: "md",
-              fullWidth: true,
-            })}
-          >
-            Open my inbox
-          </Link>
+        <p className="text-[0.75rem] font-extrabold tracking-[0.02em] text-violet-deep">
+          ALL LIVE LINKS HUB
+        </p>
+        <div className="mt-2 rounded-2xl border border-surface-border-strong bg-surface-soft px-3 py-2.5">
+          <code className="break-all text-[0.875rem] font-extrabold text-ink-primary">
+            {displayHub}
+          </code>
+        </div>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
           <Button
             type="button"
-            variant="ghost"
+            variant="primary"
             size="md"
-            fullWidth
-            onClick={handleSignOut}
-            disabled={signingOut}
+            onClick={() => copyText("hub", hubUrl, "Overall hub link copied!")}
           >
-            {signingOut ? "Signing out..." : "Sign out"}
+            {copiedKey === "hub" ? "Copied!" : "Copy hub link"}
           </Button>
+          <Link
+            href={`/${username}`}
+            className={buttonClasses({ variant: "secondary", size: "md" })}
+          >
+            Preview page
+          </Link>
         </div>
       </Card>
 
+      {/* Live Questions List */}
+      <Card as="section" padding="md">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+            Your questions ({questions.length})
+          </h2>
+        </div>
+
+        {questions.length === 0 ? (
+          <p className="mt-2 text-[0.875rem] text-ink-secondary">
+            Post your first question above to get a shareable link.
+          </p>
+        ) : (
+          <ul className="mt-3 flex flex-col gap-2.5">
+            {questions.map((q) => {
+              const qUrl = `${origin}/${username}?q=${q.slug}`;
+              return (
+                <li
+                  key={q.id}
+                  className={`rounded-2xl border p-3 ${
+                    q.is_primary
+                      ? "border-violet-brand/45 bg-surface-soft"
+                      : "border-surface-border bg-white"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <PromptBadge
+                      icon={q.prompt_icon}
+                      imageUrl={q.prompt_image_url}
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                        {q.is_primary ? "Main · " : ""}
+                        {q.is_active ? "Live" : "Paused"}
+                      </p>
+                      <p className="mt-0.5 text-[0.9375rem] leading-[1.3] font-extrabold text-ink-primary">
+                        {q.text}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(q.id, qUrl, "Question link copied!")
+                      }
+                      className="press-tactile inline-flex min-h-8 items-center rounded-full bg-ink-primary px-3 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                    >
+                      {copiedKey === q.id ? "Copied!" : "Copy link"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStoryTarget({
+                          text: q.text,
+                          icon: q.prompt_icon,
+                          imageUrl: q.prompt_image_url,
+                        })
+                      }
+                      className="press-tactile inline-flex min-h-8 items-center rounded-full border border-surface-border-strong bg-white px-3 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                    >
+                      Story card
+                    </button>
+                    {!q.is_primary ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSetPrimary(q)}
+                        className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-violet-deep cursor-pointer"
+                      >
+                        Make main
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(q)}
+                      className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-ink-secondary cursor-pointer"
+                    >
+                      {q.is_active ? "Pause" : "Resume"}
+                    </button>
+                    {!q.is_primary ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuestion(q)}
+                        className="min-h-8 rounded-full px-2.5 text-[0.6875rem] font-bold text-danger cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      {/* Quick links for live Movie Games & Tier Lists */}
+      {liveGames.length > 0 || liveTierLists.length > 0 ? (
+        <Card as="section" padding="md">
+          <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+            Other live links
+          </h2>
+          <ul className="mt-2.5 flex flex-col gap-2">
+            {liveGames.map((g) => (
+              <li
+                key={g.id}
+                className="flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                    {g.mode === "battle" ? `Battle R${g.current_round}` : "Movie Vote"}
+                  </p>
+                  <p className="truncate text-[0.875rem] font-bold text-ink-primary">
+                    {g.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(g.id, `${origin}/g/${g.slug}`, "Game link copied!")
+                  }
+                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                >
+                  {copiedKey === g.id ? "Copied" : "Copy"}
+                </button>
+              </li>
+            ))}
+            {liveTierLists.map((t) => (
+              <li
+                key={t.id}
+                className="flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                    Tier List
+                  </p>
+                  <p className="truncate text-[0.875rem] font-bold text-ink-primary">
+                    {t.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(t.id, `${origin}/t/${t.slug}`, "Tier link copied!")
+                  }
+                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                >
+                  {copiedKey === t.id ? "Copied" : "Copy"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <StoryCardModal
-        open={storyOpen}
+        open={storyTarget !== null}
         kind="share"
         username={username}
-        text={prompt}
-        promptIcon={promptIcon}
-        promptImageUrl={promptImageUrl}
-        onClose={() => setStoryOpen(false)}
-        onExported={() => setStatusNote("Story card ready for Instagram!")}
+        text={storyTarget?.text || initialPrompt}
+        promptIcon={storyTarget?.icon || draftIcon}
+        promptImageUrl={storyTarget?.imageUrl ?? draftImageUrl}
+        onClose={() => setStoryTarget(null)}
+        onExported={() => setStatus("Story card ready!")}
       />
     </div>
   );

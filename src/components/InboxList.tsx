@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { StoryCardModal } from "@/components/StoryCardModal";
@@ -12,6 +12,8 @@ export interface InboxMessage {
   text: string;
   read: boolean;
   created_at: string;
+  question_id?: string | null;
+  question_text?: string | null;
 }
 
 type DialogAction =
@@ -29,7 +31,10 @@ const REPORT_REASONS = [
 ] as const;
 
 function formatRelativeTime(iso: string): string {
-  const diffSec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  const diffSec = Math.max(
+    0,
+    Math.round((Date.now() - new Date(iso).getTime()) / 1000)
+  );
   if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
@@ -37,17 +42,27 @@ function formatRelativeTime(iso: string): string {
   if (diffHr < 24) return `${diffHr}h ago`;
   const diffDay = Math.floor(diffHr / 24);
   if (diffDay < 7) return `${diffDay}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 interface InboxListProps {
   username: string;
   userId: string;
+  defaultQuestion?: string;
   initialMessages: InboxMessage[];
 }
 
-export function InboxList({ username, userId, initialMessages }: InboxListProps) {
+export function InboxList({
+  username,
+  userId,
+  defaultQuestion = "Ask me anything!",
+  initialMessages,
+}: InboxListProps) {
   const [messages, setMessages] = useState<InboxMessage[]>(initialMessages);
+  const [selectedQuestion, setSelectedQuestion] = useState<string>("__all__");
   const [refreshing, setRefreshing] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorNote, setErrorNote] = useState("");
@@ -66,6 +81,29 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
       dialog.close();
     }
   }, [dialogAction]);
+
+  // Group counts by question text so Inbox separates replies cleanly by question
+  const questionGroups = useMemo(() => {
+    const map = new Map<string, { label: string; count: number; unread: number }>();
+    for (const m of messages) {
+      const label = (m.question_text || defaultQuestion).trim();
+      const existing = map.get(label);
+      if (existing) {
+        existing.count += 1;
+        if (!m.read) existing.unread += 1;
+      } else {
+        map.set(label, { label, count: 1, unread: m.read ? 0 : 1 });
+      }
+    }
+    return Array.from(map.values());
+  }, [messages, defaultQuestion]);
+
+  const visibleMessages = useMemo(() => {
+    if (selectedQuestion === "__all__") return messages;
+    return messages.filter(
+      (m) => (m.question_text || defaultQuestion).trim() === selectedQuestion
+    );
+  }, [messages, selectedQuestion, defaultQuestion]);
 
   function openActionDialog(action: DialogAction) {
     setErrorNote("");
@@ -88,10 +126,10 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
       const supabase = createClient();
       const { data, error } = await supabase
         .from("messages")
-        .select("id, text, read, created_at")
+        .select("id, text, read, created_at, question_id, question_text")
         .eq("hidden", false)
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(150);
 
       if (error) {
         setErrorNote("Could not refresh your inbox right now.");
@@ -177,7 +215,10 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
           reporter_id: userId,
           reason: reportReason,
         });
-        if (reportErr && !reportErr.message.toLowerCase().includes("duplicate")) {
+        if (
+          reportErr &&
+          !reportErr.message.toLowerCase().includes("duplicate")
+        ) {
           setErrorNote("Could not submit that report right now.");
           return;
         }
@@ -216,8 +257,10 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
             <h1 className="text-section text-ink-primary">Inbox</h1>
             <p className="text-[0.875rem] font-medium text-ink-secondary">
               {messages.length === 0
-                ? "Private messages for @" + username
-                : `${unreadCount} unread · ${messages.length} total`}
+                ? "Private replies for @" + username
+                : `${unreadCount} unread · ${questionGroups.length} ${
+                    questionGroups.length === 1 ? "question" : "questions"
+                  }`}
             </p>
           </div>
           <Button
@@ -230,6 +273,45 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
             {refreshing ? "Refreshing..." : "Refresh"}
           </Button>
         </div>
+
+        {/* Filter replies separated by question */}
+        {questionGroups.length > 0 ? (
+          <div
+            className="mt-3 flex gap-1.5 overflow-x-auto pb-1"
+            role="group"
+            aria-label="Filter inbox by question"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedQuestion("__all__")}
+              className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+                selectedQuestion === "__all__"
+                  ? "border-ink-primary bg-ink-primary text-white"
+                  : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+              }`}
+            >
+              All ({messages.length})
+            </button>
+            {questionGroups.map((group) => {
+              const active = selectedQuestion === group.label;
+              return (
+                <button
+                  key={group.label}
+                  type="button"
+                  onClick={() => setSelectedQuestion(group.label)}
+                  className={`press-tactile inline-flex min-h-9 max-w-[200px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+                    active
+                      ? "border-violet-brand bg-violet-brand text-white"
+                      : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                  }`}
+                >
+                  <span className="truncate">{group.label}</span>
+                  <span className="shrink-0 opacity-85">({group.count})</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
 
         {statusNote ? (
           <p
@@ -257,7 +339,7 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
             No messages yet
           </h2>
           <p className="mx-auto mt-2 max-w-[26ch] text-[0.9375rem] text-ink-secondary">
-            Share your personal link on your Instagram story to start receiving anonymous notes.
+            Share a question card on your story to start receiving anonymous replies.
           </p>
           <div className="mt-5">
             <Link
@@ -268,106 +350,122 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
                 fullWidth: true,
               })}
             >
-              Share my link
+              Open Questions
             </Link>
           </div>
         </Card>
       ) : (
         <ul className="flex flex-col gap-4" aria-label="Anonymous messages">
-          {messages.map((message) => (
-            <li key={message.id} className="animate-inbox-pop">
-              <Card
-                as="article"
-                padding="md"
-                className={message.read ? "" : "ring-2 ring-violet-brand/35"}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[0.75rem] font-extrabold ${
-                      message.read ? "text-ink-muted" : "text-violet-deep"
-                    }`}
-                  >
+          {visibleMessages.map((message) => {
+            const qLabel = (message.question_text || defaultQuestion).trim();
+            return (
+              <li key={message.id} className="animate-inbox-pop">
+                <Card
+                  as="article"
+                  padding="md"
+                  className={message.read ? "" : "ring-2 ring-violet-brand/35"}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        message.read ? "bg-surface-border-strong" : "bg-coral-brand"
+                      className={`inline-flex items-center gap-1.5 text-[0.75rem] font-extrabold ${
+                        message.read ? "text-ink-muted" : "text-violet-deep"
                       }`}
-                      aria-hidden="true"
-                    />
-                    {message.read ? "Read" : "Unread"}
-                  </span>
-                  <time
-                    dateTime={message.created_at}
-                    className="text-[0.75rem] font-semibold text-ink-muted"
-                  >
-                    {formatRelativeTime(message.created_at)}
-                  </time>
-                </div>
-
-                <p className="mt-2.5 text-[1.0625rem] leading-[1.45] font-bold text-ink-primary">
-                  {message.text}
-                </p>
-
-                <div className="mt-4 flex flex-col gap-2">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="md"
-                    fullWidth
-                    onClick={() => handleReplyAsStory(message)}
-                    disabled={busyId === message.id}
-                  >
-                    Reply as story image
-                  </Button>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="md"
-                      onClick={() => handleToggleRead(message)}
-                      disabled={busyId === message.id}
                     >
-                      {message.read ? "Mark unread" : "Mark read"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="md"
-                      onClick={() => openActionDialog({ type: "delete", message })}
-                      disabled={busyId === message.id}
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          message.read
+                            ? "bg-surface-border-strong"
+                            : "bg-coral-brand"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {message.read ? "Read" : "Unread"}
+                    </span>
+                    <time
+                      dateTime={message.created_at}
+                      className="text-[0.75rem] font-semibold text-ink-muted"
                     >
-                      Delete
-                    </Button>
+                      {formatRelativeTime(message.created_at)}
+                    </time>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="md"
-                      onClick={() => openActionDialog({ type: "report", message })}
-                      disabled={busyId === message.id}
-                    >
-                      Report
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="md"
-                      onClick={() => openActionDialog({ type: "block", message })}
-                      disabled={busyId === message.id}
-                    >
-                      Block sender
-                    </Button>
+                  {/* Two-tone preview showing which question this reply belongs to */}
+                  <div className="mt-2.5 overflow-hidden rounded-2xl border border-surface-border">
+                    <div className="bg-surface-soft px-3.5 py-2 text-[0.75rem] font-extrabold text-violet-deep">
+                      Q: {qLabel}
+                    </div>
+                    <p className="bg-white px-3.5 py-3 text-[1rem] leading-[1.45] font-bold text-ink-primary">
+                      {message.text}
+                    </p>
                   </div>
-                </div>
-              </Card>
-            </li>
-          ))}
+
+                  <div className="mt-3.5 flex flex-col gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      fullWidth
+                      onClick={() => handleReplyAsStory(message)}
+                      disabled={busyId === message.id}
+                    >
+                      Reply as story card
+                    </Button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        onClick={() => handleToggleRead(message)}
+                        disabled={busyId === message.id}
+                      >
+                        {message.read ? "Mark unread" : "Mark read"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="md"
+                        onClick={() =>
+                          openActionDialog({ type: "delete", message })
+                        }
+                        disabled={busyId === message.id}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        onClick={() =>
+                          openActionDialog({ type: "report", message })
+                        }
+                        disabled={busyId === message.id}
+                      >
+                        Report
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        onClick={() =>
+                          openActionDialog({ type: "block", message })
+                        }
+                        disabled={busyId === message.id}
+                      >
+                        Block sender
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              </li>
+            );
+          })}
         </ul>
       )}
 
-      {/* Native modal <dialog>: browser handles top-layer, focus trap, Esc, and focus return */}
       <dialog
         ref={dialogRef}
         aria-labelledby="inbox-dialog-title"
@@ -378,7 +476,10 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
       >
         {dialogAction ? (
           <Card padding="lg" className="text-left">
-            <h1 id="inbox-dialog-title" className="text-[1.25rem] font-extrabold text-ink-primary">
+            <h1
+              id="inbox-dialog-title"
+              className="text-[1.25rem] font-extrabold text-ink-primary"
+            >
               {dialogAction.type === "delete"
                 ? "Delete this message?"
                 : dialogAction.type === "report"
@@ -456,6 +557,7 @@ export function InboxList({ username, userId, initialMessages }: InboxListProps)
         kind="reply"
         username={username}
         text={storyMessage?.text || ""}
+        questionText={(storyMessage?.question_text || defaultQuestion).trim()}
         onClose={() => setStoryMessage(null)}
         onExported={handleStoryExported}
       />

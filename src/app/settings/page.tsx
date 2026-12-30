@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
-import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { SettingsCard } from "@/components/SettingsCard";
@@ -59,15 +58,7 @@ async function SettingsLoader() {
 export default function SettingsPage() {
   return (
     <div className="app-shell mx-auto flex w-full max-w-[392px] flex-1 flex-col gap-4">
-      <header className="flex items-center justify-center pt-1">
-        <Link
-          href="/settings"
-          className="on-gradient-focus inline-flex items-center rounded-full px-2 py-1"
-          aria-label={`${BRAND_NAME} settings`}
-        >
-          <BrandMark tone="light" size="md" />
-        </Link>
-      </header>
+      <AppHeader homeHref="/my-link" activeSettings={true} />
 
       <main className="flex flex-1 flex-col gap-4 pb-2">
         <Suspense

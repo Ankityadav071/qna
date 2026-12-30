@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { BRAND_NAME } from "@/lib/brand";
-import { getGameCategory, getPosterDisplayUrl } from "@/lib/movie-games";
+import {
+  getGameCategory,
+  getPosterDisplayUrl,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import {
   renderMovieBattleBlob,
   type MovieStoryLayout,
@@ -20,6 +24,11 @@ export interface MovieStoryGameData {
   title: string;
   description?: string | null;
   category?: string | null;
+  mode?: "poll" | "battle";
+  status?: "active" | "closed";
+  current_round?: number;
+  winner_option_id?: string | null;
+  round_history?: RoundHistoryEntry[];
   options: Array<{
     id: string;
     title: string;
@@ -27,7 +36,9 @@ export interface MovieStoryGameData {
     poster_path: string | null;
     custom_poster_url?: string | null;
     vote_count: number;
+    eliminated_in_round?: number | null;
   }>;
+  defaultLayout?: MovieStoryLayout;
 }
 
 interface MovieStoryCardModalProps {
@@ -38,12 +49,6 @@ interface MovieStoryCardModalProps {
   onExported?: () => void;
 }
 
-const LAYOUT_OPTIONS: Array<{ id: MovieStoryLayout; label: string }> = [
-  { id: "grid", label: "Poster Grid" },
-  { id: "vs", label: "VS" },
-  { id: "list", label: "List" },
-];
-
 export function MovieStoryCardModal({
   open,
   username,
@@ -52,7 +57,7 @@ export function MovieStoryCardModal({
   onExported,
 }: MovieStoryCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [layout, setLayout] = useState<MovieStoryLayout>("grid");
+  const [layoutOverride, setLayoutOverride] = useState<MovieStoryLayout | null>(null);
   const [theme, setTheme] = useState<StoryThemeId>("sunset");
   const [showVotes, setShowVotes] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,16 +75,65 @@ export function MovieStoryCardModal({
 
   if (!game) return null;
 
+  const layout: MovieStoryLayout =
+    layoutOverride ??
+    game.defaultLayout ??
+    (game.status === "closed"
+      ? "winner"
+      : game.mode === "battle" && (game.round_history?.length || 0) > 0
+      ? "round"
+      : "grid");
+  const setLayout = (next: MovieStoryLayout) => setLayoutOverride(next);
+
   const activeTheme = getStoryTheme(theme);
+  const isDarkTheme = activeTheme.id === "midnight" || activeTheme.id === "newyear";
   const category = getGameCategory(game.category);
-  const totalVotes = game.options.reduce((s, o) => s + o.vote_count, 0);
-  const maxVotes = Math.max(0, ...game.options.map((o) => o.vote_count));
+  const isBattle = game.mode === "battle";
   const displayOptions = game.options.slice(0, 12);
+  const totalVotes = displayOptions.reduce(
+    (s, o) => s + (o.eliminated_in_round ? 0 : o.vote_count),
+    0
+  );
+  const maxVotes = Math.max(
+    0,
+    ...displayOptions.map((o) => (o.eliminated_in_round ? 0 : o.vote_count))
+  );
   const gridCols = displayOptions.length <= 6 ? "grid-cols-2" : "grid-cols-3";
+  const lastOut =
+    game.round_history && game.round_history.length > 0
+      ? game.round_history[game.round_history.length - 1]
+      : null;
+
+  const winnerOption =
+    (game.winner_option_id
+      ? displayOptions.find((o) => o.id === game.winner_option_id)
+      : null) ||
+    (isBattle
+      ? displayOptions.find((o) => !o.eliminated_in_round)
+      : [...displayOptions].sort((a, b) => b.vote_count - a.vote_count)[0]) ||
+    displayOptions[0];
+
   const vsOptions = [...displayOptions]
-    .sort((a, b) => (showVotes ? b.vote_count - a.vote_count : 0))
+    .filter((o) => !o.eliminated_in_round)
+    .concat(displayOptions.filter((o) => o.eliminated_in_round))
     .slice(0, 2);
-  const filename = `movie-vote-${game.slug}-${layout}.png`;
+
+  const layoutChoices: Array<{ id: MovieStoryLayout; label: string }> = isBattle
+    ? [
+        { id: "round", label: "Round" },
+        { id: "grid", label: "Grid" },
+        { id: "vs", label: "VS" },
+        { id: "list", label: "List" },
+        { id: "winner", label: "Winner" },
+      ]
+    : [
+        { id: "grid", label: "Grid" },
+        { id: "vs", label: "VS" },
+        { id: "list", label: "List" },
+        { id: "winner", label: "Winner" },
+      ];
+
+  const filename = `movie-${layout}-${game.slug}.png`;
 
   async function buildBlob(): Promise<Blob> {
     return renderMovieBattleBlob({
@@ -87,6 +141,10 @@ export function MovieStoryCardModal({
       title: game!.title,
       description: game!.description,
       categoryLabel: category.label,
+      mode: game!.mode,
+      currentRound: game!.current_round,
+      winnerOptionId: game!.winner_option_id,
+      roundHistory: game!.round_history,
       options: displayOptions,
       layout,
       theme,
@@ -150,6 +208,7 @@ export function MovieStoryCardModal({
       aria-labelledby="movie-story-title"
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = "";
+        setLayoutOverride(null);
         setFeedback("");
         onClose();
       }}
@@ -161,7 +220,11 @@ export function MovieStoryCardModal({
               id="movie-story-title"
               className="text-[1.125rem] font-extrabold text-ink-primary"
             >
-              Movie Story card
+              {layout === "winner"
+                ? "Winner Story card"
+                : layout === "round"
+                ? `Round ${game.current_round || 1} Story card`
+                : "Movie Story card"}
             </h1>
             <button
               type="button"
@@ -175,12 +238,21 @@ export function MovieStoryCardModal({
 
           {/* Instant HTML/CSS preview */}
           <div
-            className="mx-auto mt-2.5 flex aspect-[9/16] w-[212px] flex-col items-center justify-between rounded-[20px] px-2.5 py-3.5 shadow-[var(--shadow-note)] border border-surface-border"
+            className="mx-auto mt-2.5 flex aspect-[9/16] w-[214px] flex-col items-center justify-between rounded-[20px] px-2.5 py-3 shadow-[var(--shadow-note)] border border-surface-border"
             style={{ background: activeTheme.previewCss }}
             aria-label="Preview of movie game story card"
           >
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[0.5rem] font-extrabold text-ink-primary shadow-sm">
-              {BRAND_NAME} · {category.label}
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.5rem] font-extrabold text-ink-primary shadow-sm"
+              style={{
+                backgroundColor: layout === "winner" ? "#F5C451" : "#FFFFFF",
+              }}
+            >
+              {layout === "winner"
+                ? `${BRAND_NAME} · Winner`
+                : isBattle
+                ? `${BRAND_NAME} · Battle R${game.current_round || 1}`
+                : `${BRAND_NAME} · ${category.label}`}
             </span>
 
             <div className="flex w-full flex-1 flex-col rounded-2xl bg-white p-2 my-2 shadow-sm overflow-hidden">
@@ -188,14 +260,112 @@ export function MovieStoryCardModal({
                 className="text-[0.4375rem] font-extrabold"
                 style={{ color: activeTheme.badgeColor }}
               >
-                @{username} asks
+                {layout === "winner"
+                  ? `@${username} · Final Winner`
+                  : `@${username} asks`}
               </p>
-              <p className="line-clamp-2 text-[0.625rem] leading-[1.2] font-extrabold text-ink-primary">
+              <p className="line-clamp-2 text-[0.5625rem] leading-[1.2] font-extrabold text-ink-primary">
                 {game.title}
               </p>
 
               <div className="mt-1.5 flex-1 min-h-0 flex flex-col justify-center">
-                {layout === "grid" ? (
+                {layout === "winner" && winnerOption ? (
+                  <div className="flex flex-col items-center gap-1">
+                    <div className="relative aspect-[2/3] w-[96px] overflow-hidden rounded-xl ring-2 ring-amber-brand bg-surface-soft">
+                      {getPosterDisplayUrl(
+                        winnerOption.poster_path,
+                        winnerOption.custom_poster_url,
+                        "w185"
+                      ) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={getPosterDisplayUrl(
+                            winnerOption.poster_path,
+                            winnerOption.custom_poster_url,
+                            "w185"
+                          )!}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-violet-brand p-1 text-[0.5rem] font-extrabold text-white">
+                          {winnerOption.title}
+                        </div>
+                      )}
+                      <span className="absolute top-1 left-1/2 -translate-x-1/2 rounded-full bg-amber-brand px-1.5 py-0.5 text-[0.375rem] font-extrabold text-ink-primary">
+                        ★ WINNER
+                      </span>
+                    </div>
+                    <p className="line-clamp-2 text-[0.625rem] font-extrabold text-ink-primary">
+                      {winnerOption.title}
+                    </p>
+                    <p
+                      className="text-[0.4375rem] font-bold"
+                      style={{ color: activeTheme.badgeColor }}
+                    >
+                      {isBattle
+                        ? `Last standing · ${game.round_history?.length || 0} rounds`
+                        : totalVotes > 0
+                        ? `${Math.round(
+                            (winnerOption.vote_count / totalVotes) * 100
+                          )}% of votes`
+                        : winnerOption.year || "Champion"}
+                    </p>
+                  </div>
+                ) : layout === "round" ? (
+                  <div className="flex flex-col gap-1.5">
+                    {lastOut ? (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-danger/60 bg-danger-bg p-1 text-left">
+                        <span className="shrink-0 rounded bg-danger px-1 py-0.5 text-[0.375rem] font-extrabold text-white">
+                          OUT R{lastOut.round}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[0.4375rem] font-extrabold text-ink-primary">
+                          {lastOut.eliminated_title}
+                        </span>
+                      </div>
+                    ) : null}
+                    <p className="text-[0.4375rem] font-extrabold text-ink-secondary">
+                      Still alive ({displayOptions.filter((o) => !o.eliminated_in_round).length})
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {displayOptions
+                        .filter((o) => !o.eliminated_in_round)
+                        .slice(0, 6)
+                        .map((opt, i) => {
+                          const pUrl = getPosterDisplayUrl(
+                            opt.poster_path,
+                            opt.custom_poster_url,
+                            "w92"
+                          );
+                          return (
+                            <div
+                              key={opt.id}
+                              className="relative aspect-[2/3] max-h-[54px] overflow-hidden rounded-md bg-surface-soft"
+                            >
+                              {pUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={pUrl}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div
+                                  className="flex h-full w-full items-center justify-center text-[0.4375rem] font-extrabold text-white"
+                                  style={{
+                                    backgroundColor:
+                                      i % 2 === 0 ? activeTheme.badgeColor : "#FF5E7E",
+                                  }}
+                                >
+                                  {opt.title}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ) : layout === "grid" ? (
                   <div className={`grid ${gridCols} gap-1 h-full max-h-[212px]`}>
                     {displayOptions.map((opt, i) => {
                       const posterUrl = getPosterDisplayUrl(
@@ -203,18 +373,19 @@ export function MovieStoryCardModal({
                         opt.custom_poster_url,
                         "w185"
                       );
+                      const isOut = Boolean(opt.eliminated_in_round);
                       const pct =
-                        totalVotes > 0
+                        totalVotes > 0 && !isOut
                           ? Math.round((opt.vote_count / totalVotes) * 100)
                           : 0;
                       const isWinner =
-                        showVotes && maxVotes > 0 && opt.vote_count === maxVotes;
+                        showVotes && !isOut && maxVotes > 0 && opt.vote_count === maxVotes;
                       return (
                         <div
                           key={opt.id}
                           className={`relative overflow-hidden rounded-lg bg-surface-soft min-h-[38px] ${
                             isWinner ? "ring-1.5 ring-amber-brand" : ""
-                          }`}
+                          } ${isOut ? "opacity-45" : ""}`}
                         >
                           {posterUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -227,8 +398,11 @@ export function MovieStoryCardModal({
                             <div
                               className="flex h-full w-full items-center justify-center text-[0.5rem] font-extrabold text-white"
                               style={{
-                                backgroundColor:
-                                  i % 2 === 0 ? activeTheme.badgeColor : "#FF5E7E",
+                                backgroundColor: isOut
+                                  ? "#64748B"
+                                  : i % 2 === 0
+                                  ? activeTheme.badgeColor
+                                  : "#FF5E7E",
                               }}
                             >
                               {i + 1}
@@ -239,7 +413,11 @@ export function MovieStoryCardModal({
                               {opt.title}
                             </p>
                           </div>
-                          {showVotes ? (
+                          {isOut ? (
+                            <span className="absolute top-0.5 left-0.5 rounded-full bg-danger px-1 text-[0.3125rem] font-extrabold text-white">
+                              OUT
+                            </span>
+                          ) : showVotes ? (
                             <span
                               className="absolute top-0.5 right-0.5 rounded-full px-1 text-[0.375rem] font-extrabold"
                               style={{
@@ -314,14 +492,17 @@ export function MovieStoryCardModal({
                         opt.custom_poster_url,
                         "w92"
                       );
+                      const isOut = Boolean(opt.eliminated_in_round);
                       const pct =
-                        totalVotes > 0
+                        totalVotes > 0 && !isOut
                           ? Math.round((opt.vote_count / totalVotes) * 100)
                           : 0;
                       return (
                         <div
                           key={opt.id}
-                          className="flex items-center gap-1 rounded-md bg-surface-soft p-0.5 text-left"
+                          className={`flex items-center gap-1 rounded-md bg-surface-soft p-0.5 text-left ${
+                            isOut ? "opacity-50" : ""
+                          }`}
                         >
                           {posterUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -341,7 +522,11 @@ export function MovieStoryCardModal({
                           <span className="min-w-0 flex-1 truncate text-[0.4375rem] font-bold text-ink-primary">
                             {opt.title}
                           </span>
-                          {showVotes ? (
+                          {isOut ? (
+                            <span className="shrink-0 pr-0.5 text-[0.375rem] font-extrabold text-danger">
+                              OUT
+                            </span>
+                          ) : showVotes ? (
                             <span
                               className="shrink-0 pr-0.5 text-[0.375rem] font-extrabold"
                               style={{ color: activeTheme.badgeColor }}
@@ -352,11 +537,6 @@ export function MovieStoryCardModal({
                         </div>
                       );
                     })}
-                    {displayOptions.length > 6 ? (
-                      <p className="text-[0.375rem] font-bold text-ink-muted">
-                        +{displayOptions.length - 6} more in PNG export
-                      </p>
-                    ) : null}
                   </div>
                 )}
               </div>
@@ -368,10 +548,14 @@ export function MovieStoryCardModal({
                 style={{
                   backgroundColor: activeTheme.guideBg,
                   borderColor: activeTheme.guideBorder,
-                  color: activeTheme.id === "midnight" ? "#FFFFFF" : "#181126",
+                  color: isDarkTheme ? "#FFFFFF" : "#181126",
                 }}
               >
-                {showVotes
+                {layout === "winner"
+                  ? "Official Winner"
+                  : layout === "round"
+                  ? `Round ${game.current_round || 1} link sticker`
+                  : showVotes
                   ? `Live · ${totalVotes} votes`
                   : "Vote Link sticker here"}
               </div>
@@ -386,11 +570,13 @@ export function MovieStoryCardModal({
 
           {/* Layout switcher */}
           <div
-            className="mt-3 grid grid-cols-3 gap-1.5 rounded-full bg-surface-soft p-1"
+            className={`mt-3 grid gap-1 rounded-full bg-surface-soft p-1 ${
+              isBattle ? "grid-cols-5" : "grid-cols-4"
+            }`}
             role="radiogroup"
             aria-label="Story card layout"
           >
-            {LAYOUT_OPTIONS.map((item) => {
+            {layoutChoices.map((item) => {
               const selected = layout === item.id;
               return (
                 <button
@@ -402,7 +588,7 @@ export function MovieStoryCardModal({
                     setLayout(item.id);
                     setFeedback("");
                   }}
-                  className={`press-tactile min-h-9 rounded-full px-2 text-[0.75rem] font-extrabold cursor-pointer ${
+                  className={`press-tactile min-h-9 rounded-full px-1 text-[0.6875rem] font-extrabold cursor-pointer ${
                     selected
                       ? "bg-ink-primary text-white shadow-sm"
                       : "text-ink-secondary hover:text-ink-primary"
@@ -414,17 +600,19 @@ export function MovieStoryCardModal({
             })}
           </div>
 
-          <label className="mt-2.5 flex cursor-pointer items-center justify-between rounded-2xl border border-surface-border bg-surface-soft px-3 py-2 text-left">
-            <span className="text-[0.8125rem] font-extrabold text-ink-primary">
-              Show live votes ({totalVotes})
-            </span>
-            <input
-              type="checkbox"
-              checked={showVotes}
-              onChange={(e) => setShowVotes(e.target.checked)}
-              className="h-4.5 w-4.5 accent-violet-brand"
-            />
-          </label>
+          {layout !== "winner" && layout !== "round" ? (
+            <label className="mt-2.5 flex cursor-pointer items-center justify-between rounded-2xl border border-surface-border bg-surface-soft px-3 py-2 text-left">
+              <span className="text-[0.8125rem] font-extrabold text-ink-primary">
+                Show live votes ({totalVotes})
+              </span>
+              <input
+                type="checkbox"
+                checked={showVotes}
+                onChange={(e) => setShowVotes(e.target.checked)}
+                className="h-4.5 w-4.5 accent-violet-brand"
+              />
+            </label>
+          ) : null}
 
           {/* Theme pills */}
           <div
@@ -444,14 +632,14 @@ export function MovieStoryCardModal({
                     setTheme(item.id);
                     setFeedback("");
                   }}
-                  className={`press-tactile inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-bold cursor-pointer ${
+                  className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-[0.6875rem] font-bold cursor-pointer ${
                     selected
                       ? "border-ink-primary bg-ink-primary text-white"
                       : "border-surface-border-strong bg-surface-soft text-ink-primary"
                   }`}
                 >
                   <span
-                    className="h-3 w-3 rounded-full border border-white/70"
+                    className="h-2.5 w-2.5 rounded-full border border-white/70"
                     style={{ background: item.previewCss }}
                     aria-hidden="true"
                   />

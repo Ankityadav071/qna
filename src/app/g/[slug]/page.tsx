@@ -7,6 +7,7 @@ import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { MovieVoteClient, type PublicMovieOption } from "@/components/MovieVoteClient";
 import { BRAND_NAME } from "@/lib/brand";
+import type { RoundHistoryEntry } from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
 
 interface GamePageProps {
@@ -36,6 +37,11 @@ async function GameLoader({ slugPromise }: { slugPromise: Promise<{ slug: string
       slug: string;
       title: string;
       status: "active" | "closed";
+      mode?: "poll" | "battle";
+      current_round?: number;
+      closes_at?: string | null;
+      round_history?: RoundHistoryEntry[];
+      winner_option_id?: string | null;
       category?: string | null;
       description?: string | null;
       show_results_before_vote?: boolean;
@@ -56,6 +62,11 @@ async function GameLoader({ slugPromise }: { slugPromise: Promise<{ slug: string
       slug={payload.game.slug}
       title={payload.game.title}
       status={payload.game.status}
+      mode={payload.game.mode || "poll"}
+      currentRound={payload.game.current_round ?? 1}
+      closesAt={payload.game.closes_at ?? null}
+      roundHistory={payload.game.round_history ?? []}
+      winnerOptionId={payload.game.winner_option_id ?? null}
       category={payload.game.category}
       description={payload.game.description}
       showResultsBeforeVote={Boolean(payload.game.show_results_before_vote)}

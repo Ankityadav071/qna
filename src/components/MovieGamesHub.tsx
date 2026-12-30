@@ -11,6 +11,7 @@ import {
 } from "@/components/MovieStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
+  formatCountdown,
   GAME_CATEGORIES,
   getGameCategory,
   getPosterDisplayUrl,
@@ -18,7 +19,9 @@ import {
   MIN_MOVIE_OPTIONS,
   pickMovieQuestion,
   resizeMoviePoster,
+  TIMER_PRESETS,
   type GameCategoryId,
+  type RoundHistoryEntry,
 } from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/client";
 
@@ -36,6 +39,12 @@ export interface OwnedMovieGame {
   slug: string;
   title: string;
   status: "active" | "closed";
+  mode: "poll" | "battle";
+  current_round: number;
+  closes_at: string | null;
+  round_duration_minutes: number | null;
+  round_history: RoundHistoryEntry[];
+  winner_option_id: string | null;
   category: GameCategoryId;
   description: string | null;
   show_results_before_vote: boolean;
@@ -47,6 +56,7 @@ export interface OwnedMovieGame {
     poster_path: string | null;
     custom_poster_url?: string | null;
     vote_count: number;
+    eliminated_in_round?: number | null;
   }>;
 }
 
@@ -83,6 +93,9 @@ export function MovieGamesHub({
   const [games, setGames] = useState<OwnedMovieGame[]>(initialGames);
 
   // Create form state
+  const [mode, setMode] = useState<"poll" | "battle">("poll");
+  const [timerMinutes, setTimerMinutes] = useState<number>(0);
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [category, setCategory] = useState<GameCategoryId>("movie_night");
   const [title, setTitle] = useState("Which movie tonight?");
   const [description, setDescription] = useState("");
@@ -305,6 +318,10 @@ export function MovieGamesHub({
     try {
       const supabase = createClient();
       const slug = makeSlug();
+      const closesAtIso =
+        timerMinutes > 0
+          ? new Date(Date.now() + timerMinutes * 60_000).toISOString()
+          : null;
       const { data: createdGame, error: gameErr } = await supabase
         .from("movie_games")
         .insert({
@@ -313,11 +330,15 @@ export function MovieGamesHub({
           title: cleanTitle.slice(0, 120),
           description: cleanDesc ? cleanDesc.slice(0, 120) : null,
           category,
+          mode,
+          current_round: 1,
+          closes_at: closesAtIso,
+          round_duration_minutes: mode === "battle" && timerMinutes > 0 ? timerMinutes : null,
           show_results_before_vote: showResultsBeforeVote,
           status: "active",
         })
         .select(
-          "id, slug, title, status, category, description, show_results_before_vote, created_at"
+          "id, slug, title, status, mode, current_round, closes_at, round_duration_minutes, round_history, winner_option_id, category, description, show_results_before_vote, created_at"
         )
         .single();
 
@@ -339,7 +360,7 @@ export function MovieGamesHub({
       const { data: createdOptions, error: optErr } = await supabase
         .from("movie_game_options")
         .insert(rows)
-        .select("id, title, year, poster_path, custom_poster_url, vote_count");
+        .select("id, title, year, poster_path, custom_poster_url, vote_count, eliminated_in_round");
 
       if (optErr) {
         await supabase.from("movie_games").delete().eq("id", createdGame.id);
@@ -353,6 +374,14 @@ export function MovieGamesHub({
           slug: createdGame.slug,
           title: createdGame.title,
           status: createdGame.status as "active" | "closed",
+          mode: (createdGame.mode as "poll" | "battle") || "poll",
+          current_round: createdGame.current_round ?? 1,
+          closes_at: createdGame.closes_at ?? null,
+          round_duration_minutes: createdGame.round_duration_minutes ?? null,
+          round_history: Array.isArray(createdGame.round_history)
+            ? (createdGame.round_history as RoundHistoryEntry[])
+            : [],
+          winner_option_id: createdGame.winner_option_id ?? null,
           category: (createdGame.category as GameCategoryId) || "movie_night",
           description: createdGame.description ?? null,
           show_results_before_vote: Boolean(createdGame.show_results_before_vote),
@@ -363,8 +392,12 @@ export function MovieGamesHub({
       ]);
       setDrafts([]);
       setDescription("");
-      setTitle(getGameCategory(category).defaultTitle);
-      setStatus("Poll created! Copy the link or export a Poster Grid Story card.");
+      setTitle(mode === "battle" ? "Vote OUT the weakest movie!" : getGameCategory(category).defaultTitle);
+      setStatus(
+        mode === "battle"
+          ? "Elimination Battle live! Share the link and watch Round 1!"
+          : "Poll created! Copy the link or export a Story card."
+      );
     } finally {
       setCreating(false);
     }
@@ -437,6 +470,67 @@ export function MovieGamesHub({
     }
   }
 
+  async function handleAdvanceGame(game: OwnedMovieGame) {
+    setAdvancingId(game.id);
+    setError("");
+    setStatus("");
+    try {
+      const supabase = createClient();
+      const { data, error: rpcErr } = await supabase.rpc("advance_movie_game", {
+        p_game_id: game.id,
+      });
+      const res = data as {
+        ok?: boolean;
+        game?: {
+          status: "active" | "closed";
+          mode: "poll" | "battle";
+          current_round: number;
+          closes_at: string | null;
+          round_history: RoundHistoryEntry[];
+          winner_option_id: string | null;
+        };
+        options?: OwnedMovieGame["options"];
+      } | null;
+
+      if (rpcErr || !res?.ok || !res.game) {
+        setError("Could not update this game right now.");
+        return;
+      }
+
+      const updatedGame: OwnedMovieGame = {
+        ...game,
+        status: res.game.status,
+        current_round: res.game.current_round,
+        closes_at: res.game.closes_at,
+        round_history: res.game.round_history || [],
+        winner_option_id: res.game.winner_option_id,
+        options: res.options || game.options,
+      };
+
+      setGames((prev) => prev.map((g) => (g.id === game.id ? updatedGame : g)));
+      setStatus(
+        updatedGame.status === "closed"
+          ? "Winner crowned! Share your Winner Story Card."
+          : `Round ${updatedGame.current_round - 1} done! Share the next-round Story Card.`
+      );
+      setStoryGame({
+        slug: updatedGame.slug,
+        title: updatedGame.title,
+        description: updatedGame.description,
+        category: updatedGame.category,
+        mode: updatedGame.mode,
+        status: updatedGame.status,
+        current_round: updatedGame.current_round,
+        winner_option_id: updatedGame.winner_option_id,
+        round_history: updatedGame.round_history,
+        options: updatedGame.options,
+        defaultLayout: updatedGame.status === "closed" ? "winner" : "round",
+      });
+    } finally {
+      setAdvancingId(null);
+    }
+  }
+
   async function handleToggleStatus(game: OwnedMovieGame) {
     const nextStatus = game.status === "active" ? "closed" : "active";
     const supabase = createClient();
@@ -490,10 +584,81 @@ export function MovieGamesHub({
         </div>
 
         <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-3.5" noValidate>
+          {/* Poll vs Elimination Battle mode */}
+          <div>
+            <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
+              Format
+            </span>
+            <div className="grid grid-cols-2 gap-1.5 rounded-full bg-surface-soft p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("poll");
+                  if (title === "Vote OUT the weakest movie!") {
+                    setTitle(getGameCategory(category).defaultTitle);
+                  }
+                }}
+                className={`press-tactile min-h-10 rounded-full px-2 text-[0.75rem] font-extrabold cursor-pointer ${
+                  mode === "poll"
+                    ? "bg-ink-primary text-white shadow-sm"
+                    : "text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                🏆 Classic Vote
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("battle");
+                  setTitle("Vote OUT the weakest movie!");
+                  setSwapTick((t) => t + 1);
+                }}
+                className={`press-tactile min-h-10 rounded-full px-2 text-[0.75rem] font-extrabold cursor-pointer ${
+                  mode === "battle"
+                    ? "bg-danger text-white shadow-sm"
+                    : "text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                ⚔️ Elimination Battle
+              </button>
+            </div>
+            <p className="mt-1 text-[0.75rem] text-ink-muted">
+              {mode === "battle"
+                ? "Most-voted movie gets eliminated each round until 1 winner survives."
+                : "Most-voted movie wins when you close the poll or timer ends."}
+            </p>
+          </div>
+
+          {/* Round / Poll timer */}
+          <div>
+            <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
+              {mode === "battle" ? "Auto-advance each round" : "Close voting"}
+            </span>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {TIMER_PRESETS.map((preset) => {
+                const active = timerMinutes === preset.minutes;
+                return (
+                  <button
+                    key={preset.minutes}
+                    type="button"
+                    onClick={() => setTimerMinutes(preset.minutes)}
+                    className={`press-tactile shrink-0 min-h-9 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+                      active
+                        ? "border-violet-brand bg-violet-brand text-white"
+                        : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Game category / mode chips */}
           <div>
             <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
-              Game mode
+              Category
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {GAME_CATEGORIES.map((cat) => {
@@ -880,21 +1045,43 @@ export function MovieGamesHub({
       ) : (
         <ul className="flex flex-col gap-4" aria-label="Your movie games">
           {games.map((game) => {
-            const total = game.options.reduce((sum, o) => sum + o.vote_count, 0);
-            const maxVotes = Math.max(0, ...game.options.map((o) => o.vote_count));
+            const isBattle = game.mode === "battle";
+            const total = game.options.reduce(
+              (sum, o) => sum + (o.eliminated_in_round ? 0 : o.vote_count),
+              0
+            );
+            const maxVotes = Math.max(
+              0,
+              ...game.options.map((o) => (o.eliminated_in_round ? 0 : o.vote_count))
+            );
             const cat = getGameCategory(game.category);
             const isEditing = editingId === game.id;
+            const countdownLabel =
+              game.status === "active" ? formatCountdown(game.closes_at) : null;
+            const aliveCount = game.options.filter(
+              (o) => !o.eliminated_in_round
+            ).length;
 
             return (
               <li key={game.id} className="animate-inbox-pop">
                 <Card as="article" padding="md">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-[0.75rem] font-extrabold text-violet-deep">
-                        {cat.emoji} {cat.label} ·{" "}
-                        {game.status === "active" ? "Live" : "Closed"} · {total}{" "}
-                        {total === 1 ? "vote" : "votes"} · {game.options.length} movies
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[0.75rem] font-extrabold text-violet-deep">
+                          {isBattle
+                            ? `⚔️ Battle R${game.current_round}`
+                            : `${cat.emoji} ${cat.label}`}{" "}
+                          · {game.status === "active" ? "Live" : "Closed"} · {total}{" "}
+                          {total === 1 ? "vote" : "votes"}
+                          {isBattle ? ` · ${aliveCount} left` : ` · ${game.options.length} movies`}
+                        </p>
+                        {countdownLabel ? (
+                          <span className="rounded-full bg-danger-bg px-2 py-0.5 text-[0.6875rem] font-extrabold text-danger">
+                            ⏱ {countdownLabel}
+                          </span>
+                        ) : null}
+                      </div>
                       <h2 className="mt-0.5 text-[1.125rem] font-extrabold text-ink-primary">
                         {game.title}
                       </h2>
@@ -979,9 +1166,14 @@ export function MovieGamesHub({
 
                   <ul className="mt-3 space-y-1.5">
                     {game.options.map((opt) => {
+                      const isOut = Boolean(opt.eliminated_in_round);
                       const pct =
-                        total > 0 ? Math.round((opt.vote_count / total) * 100) : 0;
-                      const isLeader = maxVotes > 0 && opt.vote_count === maxVotes;
+                        total > 0 && !isOut
+                          ? Math.round((opt.vote_count / total) * 100)
+                          : 0;
+                      const isLeader =
+                        !isOut && maxVotes > 0 && opt.vote_count === maxVotes;
+                      const isWinner = game.winner_option_id === opt.id;
                       const thumb = getPosterDisplayUrl(
                         opt.poster_path,
                         opt.custom_poster_url,
@@ -991,7 +1183,15 @@ export function MovieGamesHub({
                         <li
                           key={opt.id}
                           className={`rounded-xl p-2 ${
-                            isLeader ? "bg-surface-tint" : "bg-surface-soft"
+                            isOut
+                              ? "bg-surface-soft/60 opacity-60"
+                              : isWinner
+                              ? "border border-amber-brand bg-surface-tint"
+                              : isLeader && isBattle
+                              ? "bg-danger-bg"
+                              : isLeader
+                              ? "bg-surface-tint"
+                              : "bg-surface-soft"
                           }`}
                         >
                           <div className="flex items-center gap-2 text-[0.875rem] font-bold">
@@ -1004,31 +1204,65 @@ export function MovieGamesHub({
                                 className="h-8 w-5.5 shrink-0 rounded-sm object-cover"
                               />
                             ) : null}
-                            <span className="min-w-0 flex-1 truncate text-ink-primary">
-                              {isLeader ? "★ " : ""}
+                            <span
+                              className={`min-w-0 flex-1 truncate ${
+                                isOut
+                                  ? "text-ink-muted line-through"
+                                  : "text-ink-primary"
+                              }`}
+                            >
+                              {isWinner ? "🏆 " : isLeader && !isBattle ? "★ " : ""}
                               {opt.title}
                             </span>
-                            <span className="shrink-0 text-violet-deep">
-                              {pct}% ({opt.vote_count})
-                            </span>
+                            {isOut ? (
+                              <span className="shrink-0 text-[0.6875rem] font-extrabold text-danger">
+                                OUT R{opt.eliminated_in_round}
+                              </span>
+                            ) : (
+                              <span className="shrink-0 text-violet-deep">
+                                {pct}% ({opt.vote_count})
+                              </span>
+                            )}
                           </div>
-                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white">
-                            <div
-                              className={`vote-bar-fill h-full rounded-full ${
-                                isLeader ? "bg-coral-brand" : "bg-violet-brand"
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
+                          {!isOut ? (
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white">
+                              <div
+                                className={`vote-bar-fill h-full rounded-full ${
+                                  isBattle && isLeader
+                                    ? "bg-danger"
+                                    : isWinner || isLeader
+                                    ? "bg-coral-brand"
+                                    : "bg-violet-brand"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          ) : null}
                         </li>
                       );
                     })}
                   </ul>
 
                   <div className="mt-4 flex flex-col gap-2">
+                    {game.status === "active" ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="md"
+                        fullWidth
+                        onClick={() => handleAdvanceGame(game)}
+                        disabled={advancingId === game.id}
+                      >
+                        {advancingId === game.id
+                          ? "Updating..."
+                          : isBattle
+                          ? `Eliminate top movie & start R${game.current_round + 1}`
+                          : "Close & crown Winner"}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
-                      variant="primary"
+                      variant={game.status === "active" ? "secondary" : "primary"}
                       size="md"
                       fullWidth
                       onClick={() => handleCopyGame(game.slug)}
@@ -1046,11 +1280,20 @@ export function MovieGamesHub({
                           title: game.title,
                           description: game.description,
                           category: game.category,
+                          mode: game.mode,
+                          status: game.status,
+                          current_round: game.current_round,
+                          winner_option_id: game.winner_option_id,
+                          round_history: game.round_history,
                           options: game.options,
                         })
                       }
                     >
-                      Story card (Grid / VS / List)
+                      {game.status === "closed"
+                        ? "Winner Story card"
+                        : isBattle
+                        ? "Round / Grid / Winner card"
+                        : "Story card (Grid / VS / List / Winner)"}
                     </Button>
                     <div className="grid grid-cols-2 gap-2">
                       <Link
@@ -1072,14 +1315,23 @@ export function MovieGamesHub({
                       </Button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        onClick={() => handleToggleStatus(game)}
-                      >
-                        {game.status === "active" ? "Close poll" : "Reopen"}
-                      </Button>
+                      {!isBattle ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="md"
+                          onClick={() => handleToggleStatus(game)}
+                        >
+                          {game.status === "active" ? "Pause poll" : "Reopen"}
+                        </Button>
+                      ) : (
+                        <Link
+                          href={`/g/${game.slug}`}
+                          className={buttonClasses({ variant: "ghost", size: "md" })}
+                        >
+                          View bracket
+                        </Link>
+                      )}
                       {confirmDeleteId === game.id ? (
                         <Button
                           type="button"

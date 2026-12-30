@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
-import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { InboxList } from "@/components/InboxList";
 import { LegalFooter } from "@/components/LegalFooter";
@@ -12,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: `Inbox — ${BRAND_NAME}`,
-  description: "Read, reply as a story card, delete, report, or block anonymous messages.",
+  description: "Read replies separated by question, reply as a story sticker, delete, report, or block.",
 };
 
 async function InboxLoader() {
@@ -27,15 +26,15 @@ async function InboxLoader() {
   const [{ data: profile }, { data: messages }] = await Promise.all([
     supabase
       .from("users")
-      .select("username")
+      .select("username, prompt")
       .eq("id", userId)
       .maybeSingle(),
     supabase
       .from("messages")
-      .select("id, text, read, created_at")
+      .select("id, text, read, created_at, question_id, question_text")
       .eq("hidden", false)
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(150),
   ]);
 
   if (!profile) {
@@ -51,6 +50,7 @@ async function InboxLoader() {
       <InboxList
         username={profile.username}
         userId={userId}
+        defaultQuestion={profile.prompt}
         initialMessages={safeMessages}
       />
     </>
@@ -60,15 +60,7 @@ async function InboxLoader() {
 export default function InboxPage() {
   return (
     <div className="app-shell mx-auto flex w-full max-w-[392px] flex-1 flex-col gap-4">
-      <header className="flex items-center justify-center pt-1">
-        <Link
-          href="/inbox"
-          className="on-gradient-focus inline-flex items-center rounded-full px-2 py-1"
-          aria-label={`${BRAND_NAME} inbox`}
-        >
-          <BrandMark tone="light" size="md" />
-        </Link>
-      </header>
+      <AppHeader homeHref="/my-link" />
 
       <main className="flex flex-1 flex-col gap-4 pb-2">
         <Suspense

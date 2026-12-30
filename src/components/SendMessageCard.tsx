@@ -14,6 +14,7 @@ interface SendMessageCardProps {
   paused: boolean;
   promptIcon?: string | null;
   promptImageUrl?: string | null;
+  questionId?: string | null;
 }
 
 export function SendMessageCard({
@@ -22,6 +23,7 @@ export function SendMessageCard({
   paused,
   promptIcon,
   promptImageUrl,
+  questionId = null,
 }: SendMessageCardProps) {
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -140,7 +142,7 @@ export function SendMessageCard({
       const response = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, text: trimmed }),
+        body: JSON.stringify({ username, text: trimmed, questionId }),
       });
 
       const payload = (await response.json().catch(() => null)) as {

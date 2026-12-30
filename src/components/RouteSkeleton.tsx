@@ -1,27 +1,20 @@
-import Link from "next/link";
+import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
-import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
-import { BRAND_NAME } from "@/lib/brand";
 
 interface RouteSkeletonProps {
-  active?: "my-link" | "inbox" | "games" | "settings";
+  active?: "my-link" | "inbox" | "games" | "tiers" | "settings";
   rows?: number;
 }
 
 export function RouteSkeleton({ active, rows = 3 }: RouteSkeletonProps) {
   return (
     <div className="app-shell mx-auto flex w-full max-w-[392px] flex-1 flex-col gap-4">
-      <header className="flex items-center justify-center pt-1">
-        <Link
-          href={active ? `/${active}` : "/my-link"}
-          className="on-gradient-focus inline-flex items-center rounded-full px-2 py-1"
-          aria-label={BRAND_NAME}
-        >
-          <BrandMark tone="light" size="md" />
-        </Link>
-      </header>
+      <AppHeader
+        homeHref={active ? `/${active}` : "/my-link"}
+        activeSettings={active === "settings"}
+      />
 
       <main className="flex flex-1 flex-col gap-4 pb-2" aria-busy="true" aria-label="Loading page">
         {active ? <AppTabs active={active} /> : null}

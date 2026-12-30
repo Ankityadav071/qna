@@ -8,6 +8,7 @@ import { isValidUsername, normalizeUsername } from "@/lib/validation";
 const payloadSchema = z.object({
   username: z.string().min(1).max(40),
   text: z.string().min(1, "Write a short message before sending.").max(500),
+  questionId: z.string().uuid().optional().nullable(),
 });
 
 export async function POST(request: Request) {
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
     p_text: filtered.text,
     p_sender_hash: senderHash,
     p_server_secret: serverSecret,
+    p_question_id: parsed.data.questionId ?? null,
   });
 
   if (error || !data || typeof data !== "object") {

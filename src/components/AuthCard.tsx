@@ -182,12 +182,12 @@ export function AuthCard() {
       }
 
       if (data.session) {
-        window.location.assign("/setup");
+        window.location.assign("/my-link");
         return;
       }
 
       setNotice(
-        `Check ${parsed.data.email} to confirm @${parsed.data.username}. Once confirmed, you’ll set up your question and icon.`
+        `Check ${parsed.data.email} to confirm @${parsed.data.username}. Once confirmed, open your Questions hub right away.`
       );
       setSubmitting(false);
     } catch {

@@ -48,6 +48,11 @@ export async function POST(request: Request) {
   const res = data as {
     ok?: boolean;
     code?: string;
+    current_round?: number;
+    status?: "active" | "closed";
+    closes_at?: string | null;
+    round_history?: unknown[];
+    winner_option_id?: string | null;
     total_votes?: number;
     options?: Array<{
       id: string;
@@ -56,6 +61,7 @@ export async function POST(request: Request) {
       poster_path: string | null;
       custom_poster_url?: string | null;
       vote_count: number;
+      eliminated_in_round?: number | null;
     }>;
   };
 
@@ -63,13 +69,21 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       alreadyVoted: res.code === "already_voted",
+      currentRound: res.current_round ?? 1,
+      status: res.status ?? "active",
+      closesAt: res.closes_at ?? null,
+      roundHistory: res.round_history ?? [],
+      winnerOptionId: res.winner_option_id ?? null,
       totalVotes: res.total_votes ?? 0,
       options: res.options ?? [],
     });
   }
 
   if (res.code === "closed") {
-    return NextResponse.json({ ok: false, error: "This poll is closed." }, { status: 403 });
+    return NextResponse.json({ ok: false, error: "This round or poll has closed. Refresh to see the update!" }, { status: 403 });
+  }
+  if (res.code === "invalid_option") {
+    return NextResponse.json({ ok: false, error: "That movie was already eliminated in an earlier round." }, { status: 400 });
   }
   if (res.code === "not_found") {
     return NextResponse.json({ ok: false, error: "Game not found." }, { status: 404 });

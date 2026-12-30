@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
-import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { MyLinkCard } from "@/components/MyLinkCard";
@@ -11,8 +10,8 @@ import { BRAND_NAME, DEFAULT_PROMPT } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: `My link — ${BRAND_NAME}`,
-  description: "Copy your personal link and download your story card.",
+  title: `Questions — ${BRAND_NAME}`,
+  description: "Generate questions, share draggable story cards, and manage all your live links.",
 };
 
 async function MyLinkLoader() {
@@ -24,7 +23,13 @@ async function MyLinkLoader() {
     redirect("/signup?mode=login");
   }
 
-  const [{ data: profile }, { count: unreadCount }] = await Promise.all([
+  const [
+    { data: profile },
+    { count: unreadCount },
+    { data: questions },
+    { data: games },
+    { data: tierLists },
+  ] = await Promise.all([
     supabase
       .from("users")
       .select("username, prompt, paused, prompt_icon, prompt_image_url")
@@ -35,6 +40,26 @@ async function MyLinkLoader() {
       .select("id", { count: "exact", head: true })
       .eq("hidden", false)
       .eq("read", false),
+    supabase
+      .from("questions")
+      .select("id, slug, text, prompt_icon, prompt_image_url, is_active, is_primary, created_at")
+      .eq("user_id", userId)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("movie_games")
+      .select("id, slug, title, mode, status, current_round")
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("tier_lists")
+      .select("id, slug, title, is_public")
+      .eq("user_id", userId)
+      .eq("is_public", true)
+      .order("updated_at", { ascending: false })
+      .limit(10),
   ]);
 
   if (!profile) {
@@ -51,6 +76,9 @@ async function MyLinkLoader() {
         paused={Boolean(profile.paused)}
         initialPromptIcon={profile.prompt_icon}
         initialPromptImageUrl={profile.prompt_image_url}
+        initialQuestions={questions || []}
+        liveGames={games || []}
+        liveTierLists={tierLists || []}
       />
     </>
   );
@@ -59,15 +87,7 @@ async function MyLinkLoader() {
 export default function MyLinkPage() {
   return (
     <div className="app-shell mx-auto flex w-full max-w-[392px] flex-1 flex-col gap-4">
-      <header className="flex items-center justify-center pt-1">
-        <Link
-          href="/my-link"
-          className="on-gradient-focus inline-flex items-center rounded-full px-2 py-1"
-          aria-label={`${BRAND_NAME} my link`}
-        >
-          <BrandMark tone="light" size="md" />
-        </Link>
-      </header>
+      <AppHeader homeHref="/my-link" />
 
       <main className="flex flex-1 flex-col gap-4 pb-2">
         <Suspense
@@ -76,7 +96,7 @@ export default function MyLinkPage() {
               <AppTabs active="my-link" />
               <Card padding="lg" className="text-center">
                 <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading your link…
+                  Loading questions…
                 </p>
               </Card>
             </>

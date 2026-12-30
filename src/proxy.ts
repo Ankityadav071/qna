@@ -12,6 +12,7 @@ export const config = {
     "/my-link/:path*",
     "/inbox/:path*",
     "/games/:path*",
+    "/tiers/:path*",
     "/settings/:path*",
     "/reset-password/:path*",
   ],

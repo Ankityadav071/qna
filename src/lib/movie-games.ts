@@ -73,7 +73,46 @@ export const MOVIE_QUESTION_IDEAS: readonly string[] = [
   "Movie you wish you could watch again for the first time?",
   "Late-night solo watch pick?",
   "Which ending broke you the most?",
+  "Which movie should be VOTED OUT first?",
+  "Best movie of 2026 — only one survives!",
 ] as const;
+
+export interface RoundHistoryEntry {
+  round: number;
+  eliminated_id: string;
+  eliminated_title: string;
+  eliminated_year: string | null;
+  eliminated_poster_path: string | null;
+  eliminated_custom_poster_url?: string | null;
+  votes: number;
+  total_votes: number;
+  closed_at: string;
+}
+
+export const TIMER_PRESETS = [
+  { minutes: 0, label: "Manual close" },
+  { minutes: 30, label: "30 min" },
+  { minutes: 60, label: "1 hour" },
+  { minutes: 360, label: "6 hours" },
+  { minutes: 720, label: "12 hours" },
+  { minutes: 1440, label: "24 hours" },
+] as const;
+
+export function formatCountdown(iso?: string | null): string | null {
+  if (!iso) return null;
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(diffMs)) return null;
+  if (diffMs <= 0) return "Closing…";
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hrs = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (days > 0) return `${days}d ${hrs}h left`;
+  if (hrs > 0) return `${hrs}h ${mins}m left`;
+  if (mins > 0) return `${mins}m ${secs}s left`;
+  return `${secs}s left`;
+}
 
 export function getGameCategory(id?: string | null): GameCategory {
   return (
