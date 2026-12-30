@@ -10,9 +10,9 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: `${BRAND_NAME} — Honest anonymous notes from friends`,
+  title: `${BRAND_NAME} — Anonymous Q&A, Polls, Party Games & Movie Rankings`,
   description:
-    "Share a personal link on your Instagram story and receive anonymous messages in a private inbox. Free, 18+, no gimmicks.",
+    "Share one link on your Instagram story for anonymous Q&A, live movie polls & battles, viral party games, and shareable tier rankings. Free, 18+.",
 };
 
 export const viewport: Viewport = {

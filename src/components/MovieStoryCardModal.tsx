@@ -13,9 +13,9 @@ import {
   renderMovieBattleBlob,
   type MovieStoryLayout,
 } from "@/lib/movie-story-card";
+import { ThemePickerRow } from "@/components/ThemePickerRow";
 import {
   getStoryTheme,
-  STORY_THEMES,
   type StoryThemeId,
 } from "@/lib/story-card";
 
@@ -86,7 +86,7 @@ export function MovieStoryCardModal({
   const setLayout = (next: MovieStoryLayout) => setLayoutOverride(next);
 
   const activeTheme = getStoryTheme(theme);
-  const isDarkTheme = activeTheme.id === "midnight" || activeTheme.id === "newyear";
+  const isDarkTheme = activeTheme.isDark;
   const category = getGameCategory(game.category);
   const isBattle = game.mode === "battle";
   const displayOptions = game.options.slice(0, 12);
@@ -651,39 +651,17 @@ export function MovieStoryCardModal({
             </label>
           ) : null}
 
-          {/* Theme pills */}
-          <div
-            className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5"
-            role="radiogroup"
-            aria-label="Story card theme"
-          >
-            {STORY_THEMES.map((item) => {
-              const selected = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => {
-                    setTheme(item.id);
-                    setFeedback("");
-                  }}
-                  className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-[0.6875rem] font-bold cursor-pointer ${
-                    selected
-                      ? "border-ink-primary bg-ink-primary text-white"
-                      : "border-surface-border-strong bg-surface-soft text-ink-primary"
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/70"
-                    style={{ background: item.previewCss }}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          {/* Theme rail */}
+          <div className="mt-2.5">
+            <ThemePickerRow
+              compact
+              value={theme}
+              ariaLabel="Story card theme"
+              onChange={(next) => {
+                setTheme(next);
+                setFeedback("");
+              }}
+            />
           </div>
 
           <div className="mt-3.5 flex flex-col gap-2">

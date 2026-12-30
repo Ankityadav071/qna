@@ -90,7 +90,7 @@ export async function renderTierListBlob({
   const width = 1080;
   const height = 1920;
   const theme = getStoryTheme(themeId);
-  const isDark = theme.id === "newyear" || theme.id === "midnight";
+  const isDark = theme.isDark;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -105,8 +105,8 @@ export async function renderTierListBlob({
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  if (theme.id === "newyear") {
-    ctx.fillStyle = "rgba(245, 196, 81, 0.78)";
+  if (theme.sparkleColor) {
+    ctx.fillStyle = theme.sparkleColor;
     for (const [dx, dy, r] of [
       [110, 160, 6],
       [960, 180, 8],
@@ -122,7 +122,7 @@ export async function renderTierListBlob({
   }
 
   // Brand pill
-  ctx.fillStyle = theme.id === "newyear" ? "#F5C451" : "#FFFFFF";
+  ctx.fillStyle = theme.accentPillBg ?? "#FFFFFF";
   drawRoundedRect(ctx, 290, 108, 500, 72, 36);
   ctx.fill();
   ctx.fillStyle = "#181126";

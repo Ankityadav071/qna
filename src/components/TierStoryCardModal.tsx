@@ -5,9 +5,9 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { BRAND_NAME } from "@/lib/brand";
 import { getPosterDisplayUrl } from "@/lib/movie-games";
+import { ThemePickerRow } from "@/components/ThemePickerRow";
 import {
   getStoryTheme,
-  STORY_THEMES,
   type StoryThemeId,
 } from "@/lib/story-card";
 import { isRankingList, type TierRow } from "@/lib/tier-list";
@@ -54,7 +54,7 @@ export function TierStoryCardModal({
 
   const rankingMode = isRankingList(tiers);
   const activeTheme = getStoryTheme(theme);
-  const isDark = activeTheme.id === "newyear" || activeTheme.id === "midnight";
+  const isDark = activeTheme.isDark;
   const filename = rankingMode
     ? `ranking-${username}.png`
     : `tier-list-${username}.png`;
@@ -160,8 +160,7 @@ export function TierStoryCardModal({
               <span
                 className="inline-flex rounded-full px-2 py-0.5 text-[0.4375rem] font-extrabold text-ink-primary"
                 style={{
-                  backgroundColor:
-                    activeTheme.id === "newyear" ? "#F5C451" : "#FFFFFF",
+                  backgroundColor: activeTheme.accentPillBg ?? "#FFFFFF",
                 }}
               >
                 {BRAND_NAME} · {rankingMode ? "Top Ranking" : "Tier List"}
@@ -267,35 +266,13 @@ export function TierStoryCardModal({
             </p>
           </div>
 
-          <div
-            className="mt-3 flex flex-wrap items-center justify-center gap-1"
-            role="radiogroup"
-            aria-label="Story theme"
-          >
-            {STORY_THEMES.map((item) => {
-              const selected = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => pickTheme(item.id)}
-                  className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded-full border px-2 py-1 text-[0.6875rem] font-bold cursor-pointer ${
-                    selected
-                      ? "border-ink-primary bg-ink-primary text-white"
-                      : "border-surface-border-strong bg-surface-soft text-ink-primary"
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/70"
-                    style={{ background: item.previewCss }}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          <div className="mt-3">
+            <ThemePickerRow
+              compact
+              value={theme}
+              ariaLabel="Story theme"
+              onChange={pickTheme}
+            />
           </div>
 
           <div className="mt-3 flex flex-col gap-2">

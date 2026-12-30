@@ -58,13 +58,22 @@ export function GamesShell({
           role="tab"
           aria-selected={section === "party"}
           onClick={() => setSection("party")}
-          className={`press-tactile min-h-11 rounded-full text-[0.8125rem] font-extrabold cursor-pointer ${
+          className={`press-tactile inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full text-[0.8125rem] font-extrabold cursor-pointer ${
             section === "party"
               ? "bg-white text-ink-primary shadow-sm"
-              : "text-white hover:bg-white/15"
+              : "text-white hover:bg-white/20"
           }`}
         >
-          🎉 Party Games
+          <span>🎉 Party Games</span>
+          <span
+            className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[0.6875rem] font-extrabold leading-none ${
+              section === "party"
+                ? "bg-coral-brand/20 text-ink-primary"
+                : "bg-white/20 text-white"
+            }`}
+          >
+            6
+          </span>
         </button>
       </div>
 

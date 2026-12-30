@@ -109,7 +109,12 @@ function drawImageCover(
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-function drawSparkles(ctx: CanvasRenderingContext2D, width: number, height: number) {
+function drawSparkles(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  color = "rgba(245, 196, 81, 0.85)"
+) {
   const dots = [
     [110, 180, 7],
     [940, 210, 9],
@@ -122,7 +127,7 @@ function drawSparkles(ctx: CanvasRenderingContext2D, width: number, height: numb
     [860, 120, 5],
     [200, 110, 5],
   ];
-  ctx.fillStyle = "rgba(245, 196, 81, 0.85)";
+  ctx.fillStyle = color;
   for (const [x, y, r] of dots) {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -168,7 +173,7 @@ export async function renderMovieBattleBlob({
   const width = 1080;
   const height = 1920;
   const theme = getStoryTheme(themeId);
-  const isDarkTheme = theme.id === "midnight" || theme.id === "newyear";
+  const isDarkTheme = theme.isDark;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -189,8 +194,8 @@ export async function renderMovieBattleBlob({
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  if (theme.id === "newyear" || layout === "winner") {
-    drawSparkles(ctx, width, height);
+  if (theme.sparkleColor || layout === "winner") {
+    drawSparkles(ctx, width, height, theme.sparkleColor);
   }
 
   const displayOptions = options.slice(0, 12);

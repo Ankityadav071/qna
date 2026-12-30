@@ -78,7 +78,7 @@ export function PromptPicker({
               type="button"
               onClick={() => onChangeImageUrl(null)}
               disabled={disabled || uploading}
-              className="min-h-9 rounded-full px-2.5 text-[0.75rem] font-bold text-danger hover:bg-danger-bg cursor-pointer"
+              className="min-h-10 rounded-full px-2.5 text-[0.75rem] font-bold text-danger hover:bg-danger-bg cursor-pointer"
             >
               Remove
             </button>
@@ -97,7 +97,7 @@ export function PromptPicker({
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={disabled || uploading}
-                className="press-tactile inline-flex min-h-9 items-center gap-1.5 rounded-full border border-surface-border-strong bg-surface-soft px-3 text-[0.75rem] font-extrabold text-violet-deep hover:bg-[#eee8f9] cursor-pointer"
+                className="press-tactile inline-flex min-h-10 items-center gap-1.5 rounded-full border border-surface-border-strong bg-surface-soft px-3 text-[0.75rem] font-extrabold text-violet-deep hover:bg-[#eee8f9] cursor-pointer"
               >
                 <span aria-hidden="true">+</span>
                 <span>
@@ -118,7 +118,7 @@ export function PromptPicker({
       <div
         className={
           compact
-            ? "flex items-center gap-2 overflow-x-auto pb-1"
+            ? "no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 snap-x"
             : "grid grid-cols-4 gap-2"
         }
         role="radiogroup"

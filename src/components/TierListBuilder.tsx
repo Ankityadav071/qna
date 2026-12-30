@@ -9,7 +9,8 @@ import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import { TierStoryCardModal } from "@/components/TierStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { getPosterDisplayUrl, resizeMoviePoster } from "@/lib/movie-games";
-import { getStoryTheme, STORY_THEMES, type StoryThemeId } from "@/lib/story-card";
+import { ThemePickerRow } from "@/components/ThemePickerRow";
+import { getStoryTheme, type StoryThemeId } from "@/lib/story-card";
 import {
   countTierMovies,
   isRankingList,
@@ -1175,37 +1176,15 @@ export function TierListBuilder({
         />
 
         {/* Theme swatches */}
-        <div
-          className="mt-3 flex items-center gap-2 overflow-x-auto pb-0.5"
-          role="group"
-          aria-label="Board theme"
-        >
-          {STORY_THEMES.map((item) => {
-            const active = theme === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setTheme(item.id);
-                  markDirty();
-                }}
-                className={`press-tactile inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-[0.8125rem] font-extrabold cursor-pointer ${
-                  active
-                    ? "border-ink-primary bg-ink-primary text-white"
-                    : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 rounded-full"
-                  style={{ background: item.previewCss }}
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <div className="mt-3">
+          <ThemePickerRow
+            value={theme}
+            ariaLabel="Board theme"
+            onChange={(next) => {
+              setTheme(next);
+              markDirty();
+            }}
+          />
         </div>
 
         {/* Helper caption */}

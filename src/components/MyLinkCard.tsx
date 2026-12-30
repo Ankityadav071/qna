@@ -448,7 +448,7 @@ export function MyLinkCard({
                   Shuffle by mood
                 </p>
                 <div
-                  className="flex flex-wrap gap-1.5"
+                  className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 snap-x"
                   role="group"
                   aria-label="Shuffle by mood"
                 >
@@ -457,7 +457,7 @@ export function MyLinkCard({
                       key={mood.id}
                       type="button"
                       onClick={() => handleShuffle(mood.id)}
-                      className={`press-tactile inline-flex min-h-8 items-center rounded-full border px-2.5 text-[0.75rem] font-extrabold cursor-pointer ${
+                      className={`press-tactile inline-flex min-h-10 shrink-0 snap-start items-center rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
                         activeMood === mood.id
                           ? "border-violet-brand bg-violet-brand text-white"
                           : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"

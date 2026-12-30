@@ -83,6 +83,11 @@ export const MOVIE_QUESTION_IDEAS: readonly string[] = [
   "Which ending broke you the most?",
   "Which movie should be VOTED OUT first?",
   "Best movie of 2026 — only one survives!",
+  "Most rewatchable movie with friends?",
+  "Best villain performance of all time?",
+  "Which sequel actually beat the original?",
+  "Best cozy rainy-day movie?",
+  "Which movie deserves a 10/10 rating?",
 ] as const;
 
 export interface RoundHistoryEntry {

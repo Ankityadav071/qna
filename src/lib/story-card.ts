@@ -6,7 +6,13 @@ export type StoryThemeId =
   | "citrus"
   | "midnight"
   | "ocean"
-  | "newyear";
+  | "newyear"
+  | "emerald"
+  | "aurora"
+  | "sakura"
+  | "lava"
+  | "cyber"
+  | "graphite";
 
 export interface StoryTheme {
   id: StoryThemeId;
@@ -18,6 +24,10 @@ export interface StoryTheme {
   guideBorder: string;
   replyBg: string;
   replyInk: string;
+  replyLabelColor: string;
+  isDark: boolean;
+  accentPillBg?: string;
+  sparkleColor?: string;
   previewCss: string;
 }
 
@@ -32,6 +42,8 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(24, 17, 38, 0.58)",
     replyBg: "#181126",
     replyInk: "#FFFFFF",
+    replyLabelColor: "#FFB443",
+    isDark: false,
     previewCss: "linear-gradient(135deg, #7C3AED 0%, #FF5E7E 56%, #FFB443 100%)",
   },
   {
@@ -44,6 +56,8 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(24, 17, 38, 0.58)",
     replyBg: "#2E1065",
     replyInk: "#FFFFFF",
+    replyLabelColor: "#FFB443",
+    isDark: false,
     previewCss: "linear-gradient(135deg, #5B21B6 0%, #EC4899 54%, #FB7185 100%)",
   },
   {
@@ -56,6 +70,8 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(24, 17, 38, 0.58)",
     replyBg: "#181126",
     replyInk: "#FFFFFF",
+    replyLabelColor: "#FACC15",
+    isDark: false,
     previewCss: "linear-gradient(135deg, #FF5E7E 0%, #FB923C 52%, #FACC15 100%)",
   },
   {
@@ -68,6 +84,8 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(255, 255, 255, 0.65)",
     replyBg: "#FFFFFF",
     replyInk: "#181126",
+    replyLabelColor: "#4338CA",
+    isDark: true,
     previewCss: "linear-gradient(135deg, #0F172A 0%, #312E81 55%, #6D28D9 100%)",
   },
   {
@@ -80,6 +98,8 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(15, 23, 42, 0.55)",
     replyBg: "#0F172A",
     replyInk: "#FFFFFF",
+    replyLabelColor: "#5EEAD4",
+    isDark: false,
     previewCss: "linear-gradient(135deg, #1D4ED8 0%, #0EA5E9 55%, #2DD4BF 100%)",
   },
   {
@@ -92,7 +112,97 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     guideBorder: "rgba(245, 196, 81, 0.8)",
     replyBg: "#F5C451",
     replyInk: "#181126",
+    replyLabelColor: "#181126",
+    isDark: true,
+    accentPillBg: "#F5C451",
+    sparkleColor: "rgba(245, 196, 81, 0.85)",
     previewCss: "linear-gradient(145deg, #090814 0%, #1E1B4B 52%, #92400E 100%)",
+  },
+  {
+    id: "emerald",
+    label: "Emerald",
+    stops: ["#064E3B", "#059669", "#34D399"],
+    badgeColor: "#047857",
+    footerInk: "rgba(236, 253, 245, 0.92)",
+    guideBg: "rgba(236, 253, 245, 0.18)",
+    guideBorder: "rgba(167, 243, 208, 0.72)",
+    replyBg: "#ECFDF5",
+    replyInk: "#064E3B",
+    replyLabelColor: "#047857",
+    isDark: true,
+    previewCss: "linear-gradient(135deg, #064E3B 0%, #059669 55%, #34D399 100%)",
+  },
+  {
+    id: "aurora",
+    label: "Aurora",
+    stops: ["#1E1B4B", "#0D9488", "#84CC16"],
+    badgeColor: "#0F766E",
+    footerInk: "rgba(240, 253, 244, 0.92)",
+    guideBg: "rgba(163, 230, 53, 0.16)",
+    guideBorder: "rgba(163, 230, 53, 0.72)",
+    replyBg: "#0F172A",
+    replyInk: "#FFFFFF",
+    replyLabelColor: "#A3E635",
+    isDark: true,
+    sparkleColor: "rgba(163, 230, 53, 0.76)",
+    previewCss: "linear-gradient(135deg, #1E1B4B 0%, #0D9488 56%, #84CC16 100%)",
+  },
+  {
+    id: "sakura",
+    label: "Sakura",
+    stops: ["#FCE7F3", "#F472B6", "#C084FC"],
+    badgeColor: "#BE185D",
+    footerInk: "rgba(24, 17, 38, 0.86)",
+    guideBg: "rgba(255, 255, 255, 0.5)",
+    guideBorder: "rgba(74, 4, 78, 0.45)",
+    replyBg: "#4A044E",
+    replyInk: "#FFFFFF",
+    replyLabelColor: "#F9A8D4",
+    isDark: false,
+    previewCss: "linear-gradient(135deg, #FCE7F3 0%, #F472B6 54%, #C084FC 100%)",
+  },
+  {
+    id: "lava",
+    label: "Lava",
+    stops: ["#450A0A", "#DC2626", "#F97316"],
+    badgeColor: "#B91C1C",
+    footerInk: "rgba(255, 237, 213, 0.92)",
+    guideBg: "rgba(255, 237, 213, 0.16)",
+    guideBorder: "rgba(253, 186, 116, 0.72)",
+    replyBg: "#FFFFFF",
+    replyInk: "#450A0A",
+    replyLabelColor: "#B91C1C",
+    isDark: true,
+    previewCss: "linear-gradient(135deg, #450A0A 0%, #DC2626 55%, #F97316 100%)",
+  },
+  {
+    id: "cyber",
+    label: "Cyber",
+    stops: ["#090518", "#DB2777", "#06B6D4"],
+    badgeColor: "#BE185D",
+    footerInk: "rgba(236, 254, 255, 0.92)",
+    guideBg: "rgba(34, 211, 238, 0.16)",
+    guideBorder: "rgba(34, 211, 238, 0.72)",
+    replyBg: "#0F172A",
+    replyInk: "#FFFFFF",
+    replyLabelColor: "#22D3EE",
+    isDark: true,
+    sparkleColor: "rgba(34, 211, 238, 0.78)",
+    previewCss: "linear-gradient(135deg, #090518 0%, #DB2777 54%, #06B6D4 100%)",
+  },
+  {
+    id: "graphite",
+    label: "Graphite",
+    stops: ["#09090B", "#27272A", "#52525B"],
+    badgeColor: "#18181B",
+    footerInk: "rgba(244, 244, 245, 0.9)",
+    guideBg: "rgba(255, 255, 255, 0.14)",
+    guideBorder: "rgba(228, 228, 231, 0.62)",
+    replyBg: "#FFFFFF",
+    replyInk: "#09090B",
+    replyLabelColor: "#3F3F46",
+    isDark: true,
+    previewCss: "linear-gradient(135deg, #09090B 0%, #27272A 56%, #52525B 100%)",
   },
 ] as const;
 
@@ -323,7 +433,7 @@ export function renderStoryCardCanvas(
   const width = 1080;
   const height = 1920;
   const theme = getStoryTheme(themeId);
-  const isDarkTheme = theme.id === "midnight" || theme.id === "newyear";
+  const isDarkTheme = theme.isDark;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -475,12 +585,7 @@ export function renderStoryCardCanvas(
       ctx.fill();
       ctx.shadowColor = "transparent";
 
-      ctx.fillStyle =
-        theme.id === "midnight"
-          ? theme.badgeColor
-          : theme.id === "newyear"
-          ? "#181126"
-          : "#FFB443";
+      ctx.fillStyle = theme.replyLabelColor;
       ctx.font = "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
       ctx.fillText(`@${username} replies`, 0, replyY + 58);
 
