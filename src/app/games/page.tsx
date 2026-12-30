@@ -128,10 +128,12 @@ export default function GamesPage() {
           fallback={
             <>
               <AppTabs active="games" />
-              <Card padding="lg" className="text-center">
-                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading movie games…
-                </p>
+              <Card padding="lg" className="flex flex-col gap-3">
+                <div className="h-4 w-28 rounded-full bg-surface-soft" />
+                <div className="h-7 w-2/3 rounded-xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
               </Card>
             </>
           }

@@ -36,7 +36,7 @@ export function GamesShell({
   return (
     <div className="flex flex-col gap-3">
       <div
-        className="grid grid-cols-2 gap-1 rounded-full bg-white/25 p-1 border border-white/25"
+        className="grid grid-cols-2 gap-1 rounded-full bg-ink-primary/30 p-1 border border-white/25"
         role="tablist"
         aria-label="Games section"
       >
@@ -48,7 +48,7 @@ export function GamesShell({
           className={`press-tactile min-h-11 rounded-full text-[0.8125rem] font-extrabold cursor-pointer ${
             section === "movies"
               ? "bg-white text-ink-primary shadow-sm"
-              : "text-white hover:bg-white/15"
+              : "text-white hover:bg-white/20"
           }`}
         >
           🎬 Movie Votes &amp; Battles

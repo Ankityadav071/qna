@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 
 interface AppTabsProps {
   active: "my-link" | "inbox" | "games" | "tiers" | "settings";
@@ -24,7 +25,7 @@ export function AppTabs({ active, unreadCount = 0 }: AppTabsProps) {
         aria-current={active === "my-link" ? "page" : undefined}
         className={itemClass(active === "my-link")}
       >
-        Questions
+        <LinkPendingLabel>Questions</LinkPendingLabel>
       </Link>
       <Link
         href="/inbox"
@@ -32,18 +33,20 @@ export function AppTabs({ active, unreadCount = 0 }: AppTabsProps) {
         aria-current={active === "inbox" ? "page" : undefined}
         className={itemClass(active === "inbox")}
       >
-        <span>Inbox</span>
-        {unreadCount > 0 ? (
-          <span
-            className={`inline-flex min-w-4.5 items-center justify-center rounded-full px-1 py-0.5 text-[0.625rem] font-extrabold leading-none ${
-              active === "inbox"
-                ? "bg-coral-brand text-ink-primary"
-                : "bg-violet-brand text-white"
-            }`}
-          >
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        ) : null}
+        <LinkPendingLabel>
+          <span>Inbox</span>
+          {unreadCount > 0 ? (
+            <span
+              className={`ml-1 inline-flex min-w-4.5 items-center justify-center rounded-full px-1 py-0.5 text-[0.625rem] font-extrabold leading-none ${
+                active === "inbox"
+                  ? "bg-coral-brand text-ink-primary"
+                  : "bg-violet-brand text-white"
+              }`}
+            >
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          ) : null}
+        </LinkPendingLabel>
       </Link>
       <Link
         href="/games"
@@ -51,7 +54,7 @@ export function AppTabs({ active, unreadCount = 0 }: AppTabsProps) {
         aria-current={active === "games" ? "page" : undefined}
         className={itemClass(active === "games")}
       >
-        Movies
+        <LinkPendingLabel>Movies</LinkPendingLabel>
       </Link>
       <Link
         href="/tiers"
@@ -59,7 +62,7 @@ export function AppTabs({ active, unreadCount = 0 }: AppTabsProps) {
         aria-current={active === "tiers" ? "page" : undefined}
         className={itemClass(active === "tiers")}
       >
-        Tiers
+        <LinkPendingLabel>Tiers</LinkPendingLabel>
       </Link>
     </nav>
   );

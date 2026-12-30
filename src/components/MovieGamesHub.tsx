@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type 
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import {
   MovieStoryCardModal,
   type MovieStoryGameData,
@@ -1666,7 +1667,7 @@ export function MovieGamesHub({
                           size: "md",
                         })}
                       >
-                        Open poll
+                        <LinkPendingLabel>Open poll</LinkPendingLabel>
                       </Link>
                       <Button
                         type="button"
@@ -1692,7 +1693,7 @@ export function MovieGamesHub({
                           href={`/g/${game.slug}`}
                           className={buttonClasses({ variant: "ghost", size: "md" })}
                         >
-                          View bracket
+                          <LinkPendingLabel>View bracket</LinkPendingLabel>
                         </Link>
                       )}
                       {confirmDeleteId === game.id ? (

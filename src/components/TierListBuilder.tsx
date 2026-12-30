@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import { TierStoryCardModal } from "@/components/TierStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { getPosterDisplayUrl, resizeMoviePoster } from "@/lib/movie-games";
@@ -1078,7 +1079,7 @@ export function TierListBuilder({
                             href={`/t/${l.slug}`}
                             className={buttonClasses({ variant: "secondary", size: "md" })}
                           >
-                            View public
+                            <LinkPendingLabel>View public</LinkPendingLabel>
                           </Link>
                         </div>
                       </div>
@@ -1512,7 +1513,7 @@ export function TierListBuilder({
               href={`/t/${activeList.slug}`}
               className={buttonClasses({ variant: "secondary", size: "md" })}
             >
-              View public
+              <LinkPendingLabel>View public</LinkPendingLabel>
             </Link>
           </div>
           {confirmDeleteList ? (

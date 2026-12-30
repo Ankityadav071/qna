@@ -157,10 +157,11 @@ export default function InboxPage() {
           fallback={
             <>
               <AppTabs active="inbox" />
-              <Card padding="lg" className="text-center">
-                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading inbox…
-                </p>
+              <Card padding="lg" className="flex flex-col gap-3">
+                <div className="h-6 w-1/2 rounded-xl bg-surface-soft" />
+                <div className="h-12 w-full rounded-full bg-surface-soft" />
+                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
               </Card>
             </>
           }

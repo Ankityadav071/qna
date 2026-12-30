@@ -397,7 +397,13 @@ p, li {
 }
 
 /* Native modal dialog backdrop — no backdrop-filter blur to prevent mobile GPU stalls */
+dialog:not([open]) {
+  display: none;
+}
+
 dialog:modal {
+  position: fixed;
+  inset: 0;
   overscroll-behavior: contain;
   margin: auto;
   padding: 0;
@@ -405,6 +411,7 @@ dialog:modal {
   background: transparent;
   width: min(calc(100% - 2rem), 368px);
   max-width: 100%;
+  max-height: calc(100dvh - 2rem);
 }
 
 dialog::backdrop {

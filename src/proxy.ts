@@ -14,6 +14,7 @@ export const config = {
     "/games/:path*",
     "/tiers/:path*",
     "/settings/:path*",
+    "/reports/:path*",
     "/reset-password/:path*",
   ],
 };

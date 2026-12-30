@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import {
   MovieStoryCardModal,
   type MovieStoryGameData,
@@ -570,9 +571,9 @@ export function MyLinkCard({
               </button>
               <Link
                 href={`/${username}?q=${justPosted.slug}`}
-                className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white"
               >
-                View page
+                <LinkPendingLabel>View page</LinkPendingLabel>
               </Link>
             </div>
           </div>
@@ -721,9 +722,9 @@ export function MyLinkCard({
                         </button>
                         <Link
                           href={`/${username}?q=${q.slug}`}
-                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                          className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                         >
-                          View page
+                          <LinkPendingLabel>View page</LinkPendingLabel>
                         </Link>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -953,9 +954,9 @@ export function MyLinkCard({
                         </button>
                         <Link
                           href={`/g/${g.slug}`}
-                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                          className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                         >
-                          Open poll
+                          <LinkPendingLabel>Open poll</LinkPendingLabel>
                         </Link>
                       </div>
                     </div>
@@ -975,9 +976,9 @@ export function MyLinkCard({
             </h2>
             <Link
               href="/tiers"
-              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2"
+              className="text-[0.8125rem] font-extrabold text-violet-deep underline underline-offset-2"
             >
-              Edit →
+              <LinkPendingLabel>Edit →</LinkPendingLabel>
             </Link>
           </div>
           <ul className="mt-2.5 flex flex-col gap-2">
@@ -996,15 +997,15 @@ export function MyLinkCard({
                     className="flex w-full items-start justify-between gap-2 text-left cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-[0.6875rem] font-extrabold text-violet-deep">
-                        {t.is_ranking ? "🏅 Ranking List" : "🏆 Tier List"} ·{" "}
+                      <p className="text-[0.8125rem] font-extrabold text-violet-deep">
+                        {t.is_ranking ? "Ranking List" : "Tier List"} ·{" "}
                         {t.movie_count} movies
                       </p>
                       <p className="truncate text-[0.9375rem] font-extrabold text-ink-primary">
                         {t.title}
                       </p>
                     </div>
-                    <span className="mt-1 shrink-0 text-[0.75rem] font-bold text-ink-muted">
+                    <span className="mt-1 shrink-0 text-[0.8125rem] font-bold text-ink-muted">
                       {isOpen ? "▴" : "▾"}
                     </span>
                   </button>
@@ -1020,21 +1021,21 @@ export function MyLinkCard({
                             "Share link copied!"
                           )
                         }
-                        className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        className="press-tactile min-h-11 rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white cursor-pointer"
                       >
-                        {copiedKey === t.id ? "Copied!" : "Copy link"}
+                        {copiedKey === t.id ? "Copied!" : "Copy"}
                       </button>
                       <Link
                         href={`/t/${t.slug}`}
-                        className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                        className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                       >
-                        View public
+                        <LinkPendingLabel>View</LinkPendingLabel>
                       </Link>
                       <Link
                         href="/tiers"
-                        className="inline-flex min-h-9 items-center justify-center rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white"
+                        className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-brand px-2 text-[0.8125rem] font-extrabold text-white"
                       >
-                        Open editor
+                        <LinkPendingLabel>Edit</LinkPendingLabel>
                       </Link>
                     </div>
                   ) : null}

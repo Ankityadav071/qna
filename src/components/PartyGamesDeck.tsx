@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import type { OwnedMovieGame } from "@/components/MovieGamesHub";
 import {
   MovieStoryCardModal,
@@ -437,7 +438,7 @@ export function PartyGamesDeck({
                 href={`/g/${launchedDuel.slug}`}
                 className="inline-flex min-h-11 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white"
               >
-                Open
+                <LinkPendingLabel>Open</LinkPendingLabel>
               </Link>
             </div>
           </div>
