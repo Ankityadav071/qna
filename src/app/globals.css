@@ -1,26 +1,334 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --brand-violet: #7c3aed;
+  --brand-violet-deep: #6d28d9;
+  --brand-coral: #ff5e7e;
+  --brand-amber: #ffb443;
+
+  --surface-card: #ffffff;
+  --surface-soft: #f7f4fc;
+  --surface-tint: #fff6ed;
+  --surface-border: #d9d0e8;
+  /* Meets WCAG 1.4.11 (>= 3:1) against both #FFFFFF (3.76:1) and #F7F4FC (3.46:1) */
+  --surface-border-strong: #8b7da6;
+
+  --ink-primary: #181126;
+  --ink-secondary: #4a3f5c;
+  --ink-muted: #5d5172;
+  --ink-on-violet: #ffffff;
+  --ink-on-amber: #181126;
+
+  --status-danger: #c81e46;
+  --status-danger-bg: #fff1f4;
+  --status-success: #0f766e;
+  --status-success-bg: #eefbf9;
+
+  --radius-card: 24px;
+  --radius-inner: 16px;
+  --radius-pill: 9999px;
+
+  /* Lightweight soft shadows keep scrolling and animations smooth on low-end phones */
+  --shadow-card:
+    0 12px 28px -12px rgb(24 17 38 / 0.22),
+    0 2px 6px -1px rgb(24 17 38 / 0.08);
+  --shadow-note:
+    0 10px 22px -12px rgb(46 16 101 / 0.24),
+    0 2px 6px -2px rgb(24 17 38 / 0.08);
+  --shadow-button:
+    0 6px 14px -6px rgb(24 17 38 / 0.3),
+    0 1px 3px rgb(24 17 38 / 0.14);
+  --shadow-button-hover:
+    0 10px 18px -6px rgb(24 17 38 / 0.36),
+    0 2px 6px rgb(24 17 38 / 0.16);
+
+  --target-size: 40px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
+@media (pointer: coarse) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --target-size: 44px;
   }
 }
 
+@theme inline {
+  --color-violet-brand: var(--brand-violet);
+  --color-violet-deep: var(--brand-violet-deep);
+  --color-coral-brand: var(--brand-coral);
+  --color-amber-brand: var(--brand-amber);
+
+  --color-surface-card: var(--surface-card);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-tint: var(--surface-tint);
+  --color-surface-border: var(--surface-border);
+  --color-surface-border-strong: var(--surface-border-strong);
+
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-danger: var(--status-danger);
+  --color-danger-bg: var(--status-danger-bg);
+  --color-success: var(--status-success);
+  --color-success-bg: var(--status-success-bg);
+
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-card: var(--radius-card);
+  --radius-inner: var(--radius-inner);
+  --radius-pill: var(--radius-pill);
+}
+
+html {
+  color-scheme: light;
+  scroll-padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  position: relative;
+  min-block-size: 100dvh;
+  margin: 0;
+  color: var(--ink-primary);
+  font-family: var(--font-plus-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--brand-violet);
+}
+
+/* Single GPU-promoted linear gradient avoids mobile WebKit repaint lag */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform: translateZ(0);
+  background: linear-gradient(
+    174deg,
+    var(--brand-violet) 0%,
+    var(--brand-violet) 7%,
+    var(--brand-coral) 56%,
+    var(--brand-amber) 97%,
+    var(--brand-amber) 100%
+  );
+}
+
+@media (forced-colors: active) {
+  body {
+    background: Canvas;
+    color: CanvasText;
+  }
+  body::before {
+    display: none;
+  }
+}
+
+/* Minimum interactive hit targets without squeezing text controls */
+:where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], nav a) {
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+/* Typography rhythm */
+h1, h2, h3 {
+  text-wrap: balance;
+  letter-spacing: -0.025em;
+}
+
+p, li {
+  text-wrap: pretty;
+}
+
+/* Accessible focus indicators with strong contrast on both white cards and gradient */
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--ink-primary);
+  outline-offset: 3px;
+}
+
+.on-gradient-focus:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.on-amber-focus:focus-visible {
+  outline: 3px solid var(--ink-primary);
+  outline-offset: 3px;
+}
+
+/* Core surface utilities */
+.brand-card {
+  background-color: var(--surface-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+@media (forced-colors: active) {
+  .brand-card {
+    border: 2px solid CanvasText;
+  }
+}
+
+.note-slip {
+  background-color: var(--surface-card);
+  border-radius: 20px;
+  box-shadow: var(--shadow-note);
+}
+
+@media (forced-colors: active) {
+  .note-slip {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Fast compositor-only tactile response */
+.press-tactile {
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.press-tactile:active {
+  transform: scale(0.96);
+  transition-duration: 70ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press-tactile {
+    transition: background-color 140ms ease-out, color 140ms ease-out;
+  }
+  .press-tactile:active {
+    transform: none;
+  }
+}
+
+/* Safe-area spacing helper for full-bleed mobile shell */
+.app-shell {
+  min-block-size: 100dvh;
+  padding-block-start: max(1.125rem, env(safe-area-inset-top, 0px));
+  padding-block-end: max(1.125rem, env(safe-area-inset-bottom, 0px));
+  padding-inline-start: max(1rem, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Fluid heading sizes (max <= 2.5x min for WCAG zoom compatibility) */
+.text-hero {
+  font-size: clamp(1.8125rem, 1.35rem + 2.2vw, 2.375rem);
+  line-height: 1.08;
+  font-weight: 800;
+}
+
+.text-section {
+  font-size: clamp(1.375rem, 1.15rem + 1vw, 1.75rem);
+  line-height: 1.15;
+  font-weight: 800;
+}
+
+/* Lightweight compositor-only keyframes */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes note-float-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) rotate(-4deg) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(-2deg) scale(1);
+  }
+}
+
+@keyframes card-fly-away {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(24px, -110%, 0) rotate(9deg) scale(0.88);
+  }
+}
+
+@keyframes inbox-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pop-badge {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-hero-rise {
+    animation: hero-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-note-in {
+    animation: note-float-in 320ms 40ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-card-fly {
+    animation: card-fly-away 420ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+  }
+
+  .animate-inbox-pop {
+    animation: inbox-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-pop-badge {
+    animation: pop-badge 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-fly {
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+  }
+}
+
+/* Native modal dialog backdrop — no backdrop-filter blur to prevent mobile GPU stalls */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: min(calc(100% - 2rem), 368px);
+  max-width: 100%;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(24 17 38 / 0.58);
 }
