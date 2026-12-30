@@ -193,8 +193,30 @@ export async function renderMovieBattleBlob({
     drawSparkles(ctx, width, height);
   }
 
+  const displayOptions = options.slice(0, 12);
+  const isClassicList = layout === "list";
+  const listCount = displayOptions.length;
+  const listRowH = listCount <= 4 ? 148 : listCount <= 6 ? 128 : Math.max(82, Math.floor(860 / listCount));
+  const listRowGap = listCount <= 4 ? 24 : listCount <= 6 ? 18 : 12;
+  const listContentH = listCount > 0 ? listCount * listRowH + (listCount - 1) * listRowGap : 148;
+  const hasDesc = Boolean(description && description.trim());
+
+  // Classic List mode uses the original compact white card hugging the movie rows (matching ba14cea)
+  const cardX = isClassicList ? 80 : 64;
+  const cardW = width - cardX * 2;
+  const classicHeaderH = hasDesc ? 268 : 230;
+  const classicCardH = Math.min(1180, Math.max(540, classicHeaderH + listContentH + 62));
+  const cardH = isClassicList ? classicCardH : 1190;
+  const cardY = isClassicList
+    ? Math.max(296, Math.round((1390 - classicCardH) / 2) + 120)
+    : 242;
+
+  const pillY = isClassicList ? Math.max(120, cardY - 110) : 162;
+
   // Top brand pill
-  ctx.font = "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.font = isClassicList
+    ? "800 36px 'Plus Jakarta Sans', system-ui, sans-serif"
+    : "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
   const pillText =
     layout === "winner"
       ? `${BRAND_NAME} · Champion`
@@ -202,32 +224,33 @@ export async function renderMovieBattleBlob({
       ? `${BRAND_NAME} · Battle Round ${currentRound}`
       : mode === "battle"
       ? `${BRAND_NAME} · Vote Out · R${currentRound}`
+      : isClassicList && categoryLabel === "Movie Night"
+      ? `${BRAND_NAME} · Movie Vote`
       : `${BRAND_NAME} · ${categoryLabel}`;
-  const pillW = Math.max(380, ctx.measureText(pillText).width + 88);
+  const pillH = isClassicList ? 84 : 78;
+  const pillW = Math.max(360, ctx.measureText(pillText).width + 88);
   const pillX = (width - pillW) / 2;
   ctx.fillStyle = layout === "winner" ? "#F5C451" : "#FFFFFF";
-  drawRoundedRect(ctx, pillX, 122, pillW, 78, 39);
+  drawRoundedRect(ctx, pillX, pillY - pillH / 2, pillW, pillH, pillH / 2);
   ctx.fill();
   ctx.fillStyle = "#181126";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(pillText, width / 2, 162);
+  ctx.fillText(pillText, width / 2, pillY + 1);
 
   // Main white board card
-  const cardX = 64;
-  const cardY = 242;
-  const cardW = width - cardX * 2;
-  const cardH = 1190;
   ctx.fillStyle = "#FFFFFF";
-  ctx.shadowColor = "rgba(24, 17, 38, 0.24)";
-  ctx.shadowBlur = 44;
-  ctx.shadowOffsetY = 18;
+  ctx.shadowColor = "rgba(24, 17, 38, 0.22)";
+  ctx.shadowBlur = 40;
+  ctx.shadowOffsetY = 16;
   drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 52);
   ctx.fill();
   ctx.shadowColor = "transparent";
 
   ctx.fillStyle = theme.badgeColor;
-  ctx.font = "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.font = isClassicList
+    ? "800 30px 'Plus Jakarta Sans', system-ui, sans-serif"
+    : "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
   ctx.fillText(
     layout === "winner"
       ? `@${username} · Final Winner`
@@ -235,30 +258,35 @@ export async function renderMovieBattleBlob({
       ? `@${username} · Elimination Battle`
       : `@${username} asks`,
     width / 2,
-    cardY + 60
+    cardY + (isClassicList ? 74 : 60)
   );
 
   ctx.fillStyle = "#181126";
-  ctx.font = "800 44px 'Plus Jakarta Sans', system-ui, sans-serif";
-  const titleLines = wrapLines(ctx, title, cardW - 96, 2);
-  const titleStartY = cardY + 116;
-  titleLines.forEach((line, i) =>
-    ctx.fillText(line, width / 2, titleStartY + i * 54)
-  );
+  ctx.font = isClassicList
+    ? "800 48px 'Plus Jakarta Sans', system-ui, sans-serif"
+    : "800 44px 'Plus Jakarta Sans', system-ui, sans-serif";
+  const titleLines = wrapLines(ctx, title, cardW - 96, isClassicList ? 1 : 2);
+  const titleStartY = cardY + (isClassicList ? 142 : 116);
+  if (isClassicList && titleLines.length === 1) {
+    ctx.fillText(truncateText(ctx, title, cardW - 100), width / 2, titleStartY);
+  } else {
+    titleLines.forEach((line, i) =>
+      ctx.fillText(line, width / 2, titleStartY + i * 54)
+    );
+  }
 
-  let headerBottomY = titleStartY + titleLines.length * 54 + 4;
-  if (description && description.trim()) {
+  let headerBottomY = titleStartY + (isClassicList ? 54 : titleLines.length * 54) + 4;
+  if (hasDesc) {
     ctx.fillStyle = "#5D5172";
     ctx.font = "600 26px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.fillText(
-      truncateText(ctx, description.trim(), cardW - 104),
+      truncateText(ctx, description!.trim(), cardW - 104),
       width / 2,
-      headerBottomY + 16
+      headerBottomY + 12
     );
     headerBottomY += 42;
   }
 
-  const displayOptions = options.slice(0, 12);
   const totalVotes = displayOptions.reduce(
     (sum, o) => sum + (o.eliminated_in_round ? 0 : o.vote_count || 0),
     0
@@ -271,10 +299,10 @@ export async function renderMovieBattleBlob({
     displayOptions.map((o) => loadPoster(o.poster_path, o.custom_poster_url))
   );
 
-  const areaX = cardX + 44;
-  const areaY = headerBottomY + 24;
-  const areaW = cardW - 88;
-  const areaH = cardY + cardH - areaY - 46;
+  const areaX = cardX + (isClassicList ? 48 : 44);
+  const areaY = isClassicList ? cardY + classicHeaderH : headerBottomY + 24;
+  const areaW = cardW - (isClassicList ? 96 : 88);
+  const areaH = cardY + cardH - areaY - (isClassicList ? 52 : 46);
 
   if (layout === "winner") {
     // Pick winner by explicit winnerOptionId, else survivor (battle), else top vote count
@@ -586,10 +614,11 @@ export async function renderMovieBattleBlob({
     ctx.fillText("VS", width / 2, y + pH / 2 + 2);
   } else if (layout === "list") {
     const count = displayOptions.length;
-    const gap = count > 8 ? 10 : count > 5 ? 14 : 20;
-    const rowH = Math.min(138, Math.floor((areaH - gap * (count - 1)) / count));
-    const thumbW = Math.round(rowH * 0.62);
-    const thumbH = rowH - 18;
+    const gap = listRowGap;
+    const rowH = listRowH;
+    const thumbW = count <= 4 ? 82 : Math.round(rowH * 0.6);
+    const thumbH = count <= 4 ? 120 : rowH - 20;
+    const thumbYPad = Math.round((rowH - thumbH) / 2);
 
     displayOptions.forEach((opt, i) => {
       const y = areaY + i * (rowH + gap);
@@ -599,50 +628,54 @@ export async function renderMovieBattleBlob({
       const isWinner = showVotes && !isOut && maxVotes > 0 && votes === maxVotes;
 
       ctx.fillStyle = isOut ? "#F3F0F7" : isWinner ? "#FFF1F4" : "#F7F4FC";
-      drawRoundedRect(ctx, areaX, y, areaW, rowH, 22);
+      drawRoundedRect(ctx, areaX, y, areaW, rowH, 28);
       ctx.fill();
 
       const poster = posters[i];
       ctx.save();
       if (isOut) ctx.globalAlpha = 0.45;
       if (poster) {
-        drawRoundedRect(ctx, areaX + 12, y + 9, thumbW, thumbH, 12);
+        drawRoundedRect(ctx, areaX + 16, y + thumbYPad, thumbW, thumbH, 14);
         ctx.clip();
-        drawImageCover(ctx, poster, areaX + 12, y + 9, thumbW, thumbH);
+        drawImageCover(ctx, poster, areaX + 16, y + thumbYPad, thumbW, thumbH);
       } else {
         ctx.fillStyle = isOut ? "#8B7DA6" : i % 2 === 0 ? theme.badgeColor : "#FF5E7E";
-        drawRoundedRect(ctx, areaX + 12, y + 9, thumbW, thumbH, 12);
+        drawRoundedRect(ctx, areaX + 16, y + thumbYPad, thumbW, thumbH, 14);
         ctx.fill();
         ctx.fillStyle = "#FFFFFF";
-        ctx.font = `800 ${Math.max(18, Math.round(rowH * 0.28))}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+        ctx.font = `800 ${Math.max(20, Math.round(rowH * 0.24))}px 'Plus Jakarta Sans', system-ui, sans-serif`;
         ctx.textAlign = "center";
-        ctx.fillText(String(i + 1), areaX + 12 + thumbW / 2, y + rowH / 2 + 1);
+        ctx.fillText(String(i + 1), areaX + 16 + thumbW / 2, y + rowH / 2 + 1);
       }
       ctx.restore();
 
-      const textX = areaX + thumbW + 30;
-      const textMaxW = areaW - thumbW - (showVotes || isOut ? 170 : 50);
+      const textX = areaX + thumbW + 42;
+      const textMaxW = areaW - thumbW - (showVotes || isOut ? 190 : 62);
       ctx.textAlign = "left";
       ctx.fillStyle = isOut ? "#5D5172" : "#181126";
-      ctx.font = `800 ${count > 7 ? 24 : 30}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      ctx.font = `800 ${count <= 4 ? 34 : count <= 6 ? 30 : 25}px 'Plus Jakarta Sans', system-ui, sans-serif`;
       ctx.fillText(
         truncateText(ctx, opt.title, textMaxW),
         textX,
-        showVotes && !isOut ? y + rowH * 0.36 : y + rowH / 2 - (opt.year ? 10 : 0)
+        showVotes && !isOut
+          ? y + rowH * 0.36
+          : opt.year
+          ? y + (count <= 4 ? 60 : rowH * 0.38)
+          : y + rowH / 2
       );
 
       if (isOut) {
         ctx.textAlign = "right";
         ctx.fillStyle = "#C81E46";
         ctx.font = `800 ${count > 7 ? 20 : 24}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-        ctx.fillText(`OUT R${opt.eliminated_in_round}`, areaX + areaW - 22, y + rowH / 2);
+        ctx.fillText(`OUT R${opt.eliminated_in_round}`, areaX + areaW - 24, y + rowH / 2);
       } else if (showVotes) {
         ctx.textAlign = "right";
         ctx.fillStyle = isWinner ? "#C81E46" : theme.badgeColor;
         ctx.font = `800 ${count > 7 ? 22 : 28}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-        ctx.fillText(`${pct}%`, areaX + areaW - 22, y + rowH * 0.36);
+        ctx.fillText(`${pct}%`, areaX + areaW - 24, y + rowH * 0.36);
 
-        const barW = areaW - thumbW - 52;
+        const barW = areaW - thumbW - 66;
         const barY = y + rowH * 0.64;
         ctx.fillStyle = "#FFFFFF";
         drawRoundedRect(ctx, textX, barY, barW, 14, 7);
@@ -654,8 +687,8 @@ export async function renderMovieBattleBlob({
         }
       } else if (opt.year) {
         ctx.fillStyle = "#5D5172";
-        ctx.font = `700 ${count > 7 ? 18 : 22}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-        ctx.fillText(opt.year, textX, y + rowH / 2 + 18);
+        ctx.font = `700 ${count <= 4 ? 26 : count <= 6 ? 24 : 20}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+        ctx.fillText(opt.year, textX, y + (count <= 4 ? 104 : rowH * 0.69));
       }
 
       ctx.textAlign = "center";
@@ -759,18 +792,24 @@ export async function renderMovieBattleBlob({
   }
 
   // Link sticker guide pill
+  const stickerH = isClassicList ? 136 : 128;
+  const stickerY = isClassicList
+    ? Math.min(1530, cardY + cardH + 92)
+    : 1495;
   ctx.save();
   ctx.setLineDash([16, 14]);
   ctx.strokeStyle = theme.guideBorder;
   ctx.lineWidth = 5;
   ctx.fillStyle = theme.guideBg;
-  drawRoundedRect(ctx, 190, 1495, 700, 128, 64);
+  drawRoundedRect(ctx, 190, stickerY, 700, stickerH, stickerH / 2);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
 
   ctx.fillStyle = isDarkTheme ? "#FFFFFF" : "#181126";
-  ctx.font = "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.font = isClassicList
+    ? "800 34px 'Plus Jakarta Sans', system-ui, sans-serif"
+    : "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
   ctx.fillText(
     layout === "winner"
       ? "Official Winner · Made with " + BRAND_NAME
@@ -780,7 +819,7 @@ export async function renderMovieBattleBlob({
       ? `Live results · ${totalVotes} ${totalVotes === 1 ? "vote" : "votes"}`
       : "Paste your vote Link sticker here",
     width / 2,
-    1560
+    stickerY + stickerH / 2
   );
 
   ctx.fillStyle = theme.footerInk;

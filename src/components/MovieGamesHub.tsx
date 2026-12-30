@@ -399,6 +399,18 @@ export function MovieGamesHub({
 
       setGames((prev) => [ownedCreated, ...prev]);
       setJustCreatedGame(ownedCreated);
+      setStoryGame({
+        slug: ownedCreated.slug,
+        title: ownedCreated.title,
+        description: ownedCreated.description,
+        category: ownedCreated.category,
+        mode: ownedCreated.mode,
+        status: ownedCreated.status,
+        current_round: ownedCreated.current_round,
+        winner_option_id: ownedCreated.winner_option_id,
+        round_history: ownedCreated.round_history,
+        options: ownedCreated.options,
+      });
       setDrafts([]);
       setDescription("");
       setCreateStep(1);

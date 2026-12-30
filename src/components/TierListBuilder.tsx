@@ -190,7 +190,10 @@ export function TierListBuilder({
     null
   );
   const [editingTierId, setEditingTierId] = useState<string | null>(null);
-  const [showNewCards, setShowNewCards] = useState(false);
+  const [activeView, setActiveView] = useState<"lists" | "create" | "edit">(
+    initialLists.length === 0 ? "create" : "lists"
+  );
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [undoState, setUndoState] = useState<RemovedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
@@ -283,7 +286,7 @@ export function TierListBuilder({
     setActiveId(list.id);
     setSelected(null);
     setEditingTierId(null);
-    setShowNewCards(false);
+    setActiveView("edit");
     setConfirmDeleteList(false);
     setDirty(false);
     setSyncState("saved");
@@ -519,8 +522,13 @@ export function TierListBuilder({
     const next = lists.filter((l) => l.id !== targetId);
     setLists(next);
     setConfirmDeleteList(false);
-    if (next[0]) loadListIntoEditor(next[0]);
-    else setActiveId(null);
+    if (next[0]) {
+      loadListIntoEditor(next[0]);
+      setActiveView("lists");
+    } else {
+      setActiveId(null);
+      setActiveView("create");
+    }
     setStatus("List deleted.");
     try {
       window.localStorage.removeItem(`qna_tier_${targetId}`);
@@ -906,31 +914,15 @@ export function TierListBuilder({
     );
   }
 
-  // Empty state: two clear creator cards with previews
-  if (!activeList) {
-    return (
-      <Card as="section" padding="lg" className="animate-hero-rise">
-        <div className="text-center">
-          <h1 className="text-section text-ink-primary">
-            Tier Lists &amp; Rankings
-          </h1>
-          <p className="mt-2 text-[0.9375rem] text-ink-secondary">
-            Pick a format to start building a shareable movie list.
-          </p>
-        </div>
-        {error ? (
-          <p
-            role="alert"
-            className="mt-3 rounded-xl bg-danger-bg px-3 py-2 text-[0.8125rem] font-semibold text-danger"
-          >
-            {error}
-          </p>
-        ) : null}
-        <div className="mt-5">
-          <ListTypeCards creating={creating} onCreate={handleCreateList} />
-        </div>
-      </Card>
-    );
+  async function handleCopyListLink(slug: string) {
+    setCopiedSlug(slug);
+    window.setTimeout(() => setCopiedSlug((curr) => (curr === slug ? null : curr)), 1800);
+    try {
+      await navigator.clipboard.writeText(`${origin}/t/${slug}`);
+      setStatus("Share link copied!");
+    } catch {
+      setStatus(`Copy: ${origin}/t/${slug}`);
+    }
   }
 
   return (
@@ -942,6 +934,162 @@ export function TierListBuilder({
         onChange={handleCustomUpload}
         className="sr-only"
       />
+
+      {/* Same 2-tab pill switcher as Movies & Games so saved lists and creation never mix */}
+      <div
+        className="grid grid-cols-2 gap-1.5 rounded-full bg-white/95 p-1 shadow-[var(--shadow-note)]"
+        role="tablist"
+        aria-label="Tier lists view"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "lists" || activeView === "edit"}
+          onClick={() => {
+            setError("");
+            setActiveView("lists");
+          }}
+          className={`press-tactile min-h-11 rounded-full text-[0.8125rem] font-extrabold cursor-pointer ${
+            activeView === "lists" || activeView === "edit"
+              ? "bg-ink-primary text-white shadow-sm"
+              : "text-ink-secondary hover:text-ink-primary"
+          }`}
+        >
+          My Lists ({lists.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "create"}
+          onClick={() => {
+            setError("");
+            setActiveView("create");
+          }}
+          className={`press-tactile min-h-11 rounded-full text-[0.8125rem] font-extrabold cursor-pointer ${
+            activeView === "create"
+              ? "bg-violet-brand text-white shadow-sm"
+              : "text-ink-secondary hover:text-ink-primary"
+          }`}
+        >
+          + Create New
+        </button>
+      </div>
+
+      {/* Create New Tab — ONLY new list creation */}
+      {activeView === "create" ? (
+        <Card as="section" padding="lg" className="animate-hero-rise">
+          <div className="text-center">
+            <h1 className="text-section text-ink-primary">
+              Create New List
+            </h1>
+            <p className="mt-1.5 text-[0.9375rem] text-ink-secondary">
+              Pick a format to build a shareable movie list.
+            </p>
+          </div>
+          {error ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl bg-danger-bg px-3 py-2 text-[0.8125rem] font-semibold text-danger"
+            >
+              {error}
+            </p>
+          ) : null}
+          <div className="mt-5">
+            <ListTypeCards creating={creating} onCreate={handleCreateList} />
+          </div>
+        </Card>
+      ) : null}
+
+      {/* My Lists Tab — ONLY already-created lists, clearly separated */}
+      {activeView === "lists" ? (
+        lists.length === 0 ? (
+          <Card as="section" padding="lg" className="animate-hero-rise text-center">
+            <h2 className="text-[1.125rem] font-extrabold text-ink-primary">
+              No lists yet
+            </h2>
+            <p className="mt-1.5 text-[0.875rem] text-ink-secondary">
+              Create a Tier List (S/A/B/C/D) or a Ranking (#1, #2, #3…) to share on your Story.
+            </p>
+            <div className="mt-4">
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                fullWidth
+                onClick={() => setActiveView("create")}
+              >
+                + Create your first list
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {status ? (
+              <p
+                role="status"
+                className="rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-success"
+              >
+                {status}
+              </p>
+            ) : null}
+            <ul className="flex flex-col gap-3" aria-label="Your saved lists">
+              {lists.map((l) => {
+                const isRank = isRankingList(l.tiers);
+                const movieCount = countTierMovies(l.tiers, l.unranked);
+                return (
+                  <li key={l.id} className="animate-inbox-pop">
+                    <Card as="article" padding="md">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[0.8125rem] font-extrabold text-violet-deep">
+                            {isRank ? "Ranking" : "Tier list"} · {movieCount}{" "}
+                            {movieCount === 1 ? "movie" : "movies"}
+                          </p>
+                          <h2 className="mt-0.5 truncate text-[1.125rem] font-extrabold text-ink-primary">
+                            {l.title}
+                          </h2>
+                          {l.subtitle ? (
+                            <p className="mt-0.5 truncate text-[0.8125rem] text-ink-secondary">
+                              {l.subtitle}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-col gap-2">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="md"
+                          fullWidth
+                          onClick={() => loadListIntoEditor(l)}
+                        >
+                          Edit list
+                        </Button>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="md"
+                            onClick={() => handleCopyListLink(l.slug)}
+                          >
+                            {copiedSlug === l.slug ? "Copied!" : "Copy link"}
+                          </Button>
+                          <Link
+                            href={`/t/${l.slug}`}
+                            className={buttonClasses({ variant: "secondary", size: "md" })}
+                          >
+                            View public
+                          </Link>
+                        </div>
+                      </div>
+                    </Card>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )
+      ) : null}
 
       {/* Floating ghost poster while dragging on touch or mouse */}
       {dragState?.active ? (
@@ -967,9 +1115,22 @@ export function TierListBuilder({
         </div>
       ) : null}
 
-      {/* Main Editor Card */}
+      {/* Main Editor Card (only shown when editing a selected list) */}
+      {activeView === "edit" && activeList ? (
+      <>
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setActiveView("lists");
+            }}
+            className="press-tactile inline-flex min-h-11 items-center rounded-full border border-surface-border-strong bg-surface-soft px-3.5 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
+          >
+            ← All lists
+          </button>
+
           <div className="flex items-center gap-2">
             <span
               role="status"
@@ -998,41 +1159,7 @@ export function TierListBuilder({
               </button>
             ) : null}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowNewCards((v) => !v)}
-            className="press-tactile inline-flex min-h-11 items-center rounded-full border border-surface-border-strong bg-surface-soft px-3.5 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
-          >
-            {showNewCards ? "Close" : "+ New list"}
-          </button>
         </div>
-
-        {showNewCards ? (
-          <div className="mt-3 rounded-2xl bg-surface-soft p-2.5">
-            <ListTypeCards creating={creating} onCreate={handleCreateList} />
-          </div>
-        ) : null}
-
-        {/* Switch between saved Tier & Ranking lists */}
-        {lists.length > 1 ? (
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-            {lists.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => loadListIntoEditor(l)}
-                className={`shrink-0 min-h-11 rounded-full border px-3.5 text-[0.8125rem] font-extrabold cursor-pointer ${
-                  l.id === activeList.id
-                    ? "border-violet-brand bg-violet-brand text-white"
-                    : "border-surface-border bg-surface-soft text-ink-secondary"
-                }`}
-              >
-                {l.title}
-              </button>
-            ))}
-          </div>
-        ) : null}
 
         <input
           type="text"
@@ -1121,88 +1248,96 @@ export function TierListBuilder({
                       onPointerUp={onTilePointerUp}
                       onPointerCancel={onTilePointerUp}
                       style={{ touchAction: "none" }}
-                      className={`flex items-center gap-2 rounded-xl bg-white/14 p-1.5 select-none cursor-grab active:cursor-grabbing ${
+                      className={`rounded-xl bg-white/14 p-2.5 select-none cursor-grab active:cursor-grabbing ${
                         isDragging ? "opacity-45 ring-2 ring-amber-brand" : ""
                       }`}
                     >
-                      <span
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[1rem] font-extrabold"
-                        style={{
-                          backgroundColor:
-                            idx === 0
-                              ? "#F5C451"
-                              : idx === 1
-                              ? "#E2E8F0"
-                              : idx === 2
-                              ? "#FB923C"
-                              : "rgba(255,255,255,0.22)",
-                          color: idx <= 2 ? "#181126" : "#FFFFFF",
-                        }}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-white/70"
-                        title="Drag to reorder"
-                      >
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                          <circle cx="5" cy="4" r="1.4" />
-                          <circle cx="11" cy="4" r="1.4" />
-                          <circle cx="5" cy="8" r="1.4" />
-                          <circle cx="11" cy="8" r="1.4" />
-                          <circle cx="5" cy="12" r="1.4" />
-                          <circle cx="11" cy="12" r="1.4" />
-                        </svg>
-                      </span>
-                      {pUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={pUrl}
-                          alt={item.title}
-                          draggable={false}
-                          className="pointer-events-none h-12 w-8 shrink-0 rounded object-cover"
-                        />
-                      ) : null}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[0.9375rem] font-extrabold text-white">
-                          {item.title}
-                        </p>
-                        {item.year ? (
-                          <p className="text-[0.8125rem] font-semibold text-white/75">
-                            {item.year}
-                          </p>
+                      {/* Row 1: Rank number, poster, and full-width title/year (never wraps vertically) */}
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[1rem] font-extrabold"
+                          style={{
+                            backgroundColor:
+                              idx === 0
+                                ? "#F5C451"
+                                : idx === 1
+                                ? "#E2E8F0"
+                                : idx === 2
+                                ? "#FB923C"
+                                : "rgba(255,255,255,0.22)",
+                            color: idx <= 2 ? "#181126" : "#FFFFFF",
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        {pUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={pUrl}
+                            alt={item.title}
+                            draggable={false}
+                            className="pointer-events-none h-14 w-10 shrink-0 rounded-md object-cover"
+                          />
                         ) : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 break-words text-[0.9375rem] leading-[1.25] font-extrabold text-white">
+                            {item.title}
+                          </p>
+                          {item.year ? (
+                            <p className="mt-0.5 text-[0.8125rem] font-semibold text-white/75">
+                              {item.year}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label={`Move ${item.title} up`}
-                          disabled={idx === 0}
-                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, -1, false)}
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+
+                      {/* Row 2: Drag handle + large 44px reorder/menu buttons */}
+                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/15 pt-2">
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex min-h-11 items-center gap-1.5 px-1 text-[0.8125rem] font-bold text-white/75"
+                          title="Drag to reorder"
                         >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Move ${item.title} down`}
-                          disabled={idx === totalItems - 1}
-                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, 1, false)}
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`More actions for ${item.title}`}
-                          onClick={() =>
-                            setSelected({ itemId: item.id, from: RANKING_ROW_ID })
-                          }
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-extrabold text-white cursor-pointer"
-                        >
-                          ⋯
-                        </button>
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                            <circle cx="5" cy="4" r="1.4" />
+                            <circle cx="11" cy="4" r="1.4" />
+                            <circle cx="5" cy="8" r="1.4" />
+                            <circle cx="11" cy="8" r="1.4" />
+                            <circle cx="5" cy="12" r="1.4" />
+                            <circle cx="11" cy="12" r="1.4" />
+                          </svg>
+                          <span>Drag</span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Move ${item.title} up`}
+                            disabled={idx === 0}
+                            onClick={() => nudgeItem(item.id, RANKING_ROW_ID, -1, false)}
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Move ${item.title} down`}
+                            disabled={idx === totalItems - 1}
+                            onClick={() => nudgeItem(item.id, RANKING_ROW_ID, 1, false)}
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`More actions for ${item.title}`}
+                            onClick={() =>
+                              setSelected({ itemId: item.id, from: RANKING_ROW_ID })
+                            }
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-extrabold text-white cursor-pointer"
+                          >
+                            ⋯
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1592,6 +1727,8 @@ export function TierListBuilder({
           </div>
         </details>
       </Card>
+      </>
+      ) : null}
 
       {/* Bottom Sheet: Move / Remove Movie (Tier & Ranking modes) */}
       <dialog
@@ -1853,20 +1990,22 @@ export function TierListBuilder({
         ) : null}
       </dialog>
 
-      <TierStoryCardModal
-        open={storyOpen}
-        username={username}
-        title={title}
-        subtitle={subtitle}
-        tiers={tiers}
-        initialTheme={theme}
-        shareUrl={`${origin}/t/${activeList.slug}`}
-        onThemeChange={(nextTheme) => {
-          setTheme(nextTheme);
-          markDirty();
-        }}
-        onClose={() => setStoryOpen(false)}
-      />
+      {activeList ? (
+        <TierStoryCardModal
+          open={storyOpen}
+          username={username}
+          title={title}
+          subtitle={subtitle}
+          tiers={tiers}
+          initialTheme={theme}
+          shareUrl={`${origin}/t/${activeList.slug}`}
+          onThemeChange={(nextTheme) => {
+            setTheme(nextTheme);
+            markDirty();
+          }}
+          onClose={() => setStoryOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

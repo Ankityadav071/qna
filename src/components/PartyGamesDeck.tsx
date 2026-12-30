@@ -262,6 +262,7 @@ export function PartyGamesDeck({
       };
 
       setLaunchedDuel({ slug: g.slug, title: g.title, a, b, url, storyData });
+      setDuelStoryGame(storyData);
       setCustomA("");
       setCustomB("");
       onPollCreated?.(ownedGame);
