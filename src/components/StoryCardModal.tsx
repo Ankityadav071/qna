@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/Button";
 import { PromptBadge } from "@/components/PromptBadge";
+import { StoryShareActions } from "@/components/StoryShareActions";
 import { ThemePickerRow } from "@/components/ThemePickerRow";
 import { BRAND_NAME } from "@/lib/brand";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@/lib/story-card";
 import {
   blobToShareFile,
-  isLikelyInAppBrowser,
+  copyImageToClipboard,
   shareStoryFileSync,
   triggerBlobDownload,
 } from "@/lib/story-share";
@@ -76,6 +76,8 @@ export function StoryCardModal({
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [savedBlob, setSavedBlob] = useState<Blob | null>(null);
+  const [showIgHelper, setShowIgHelper] = useState(false);
   const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
 
   const editableQuestion = questionOverride ?? (questionText || "");
@@ -243,10 +245,12 @@ export function StoryCardModal({
       const cached = preparedRef.current;
       const rawBlob = cached?.key === renderKey ? cached.rawBlob : await buildBlob();
       triggerBlobDownload(rawBlob, filename);
+      setSavedBlob(rawBlob);
+      setShowIgHelper(true);
       setFeedback(
         activeTheme.isTransparent
-          ? "Transparent PNG saved! Add it over your photo in Instagram Story via Sticker."
-          : "Story PNG downloaded!"
+          ? "Transparent PNG saved!"
+          : "Saved to Gallery/Downloads!"
       );
       onExported?.();
     } catch {
@@ -256,20 +260,46 @@ export function StoryCardModal({
     }
   }
 
+  async function handleCopyImage() {
+    setBusy(true);
+    setFeedback("");
+    try {
+      const cached = preparedRef.current;
+      const rawBlob = cached?.key === renderKey ? cached.rawBlob : await buildBlob();
+      setSavedBlob(rawBlob);
+      const copied = await copyImageToClipboard(rawBlob);
+      if (copied) {
+        setShowIgHelper(true);
+        setFeedback("Image copied! Open Instagram Story & tap Paste.");
+      } else {
+        triggerBlobDownload(rawBlob, filename);
+        setShowIgHelper(true);
+        setFeedback("Copy unavailable here—saved to Gallery instead!");
+      }
+      onExported?.();
+    } catch {
+      setFeedback("Could not copy image in this browser.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleShare() {
     setFeedback("");
     const cached = preparedRef.current;
     if (cached && cached.key === renderKey) {
-      // Fire synchronously inside the tap gesture — zero awaits before navigator.share().
+      setSavedBlob(cached.rawBlob);
       const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
       if (outcome.status === "shared") {
-        setFeedback("Shared!");
+        setShowIgHelper(true);
+        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        setShowIgHelper(true);
+        setFeedback("Direct share isn’t supported here—saved image instead!");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share to Story again.");
+        setFeedback("Card ready! Tap Share sheet again.");
       }
       return;
     }
@@ -279,18 +309,21 @@ export function StoryCardModal({
       const rawBlob = await buildBlob();
       const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
       preparedRef.current = { key: renderKey, file, rawBlob };
+      setSavedBlob(rawBlob);
       const outcome = await shareStoryFileSync(file, rawBlob);
       if (outcome.status === "shared") {
-        setFeedback("Shared!");
+        setShowIgHelper(true);
+        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        setShowIgHelper(true);
+        setFeedback("Direct share isn’t supported here—saved image instead!");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share to Story again.");
+        setFeedback("Card ready! Tap Share sheet again.");
       }
     } catch {
-      setFeedback("Sharing unavailable here—tap Download PNG instead.");
+      setFeedback("Sharing unavailable here—tap Save for Instagram Story instead.");
     } finally {
       setBusy(false);
     }
@@ -642,68 +675,30 @@ export function StoryCardModal({
             </div>
           </details>
 
-          <div className="mt-3 flex flex-col gap-2">
-            {canTryShare ? (
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                fullWidth
-                onClick={handleShare}
-                disabled={busy}
-              >
-                {busy ? "Preparing..." : "Share to Story"}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant={canTryShare ? "secondary" : "primary"}
-              size="md"
-              fullWidth
-              onClick={handleDownload}
-              disabled={busy}
-            >
-              {busy ? "Exporting..." : "Download PNG (1080×1920)"}
-            </Button>
-            {shareUrl ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                fullWidth
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(shareUrl);
-                    setFeedback("Link copied! Paste it as your Link sticker.");
-                  } catch {
-                    setFeedback(`Copy link: ${shareUrl}`);
+          <StoryShareActions
+            busy={busy}
+            canTryShare={canTryShare}
+            isTransparent={Boolean(activeTheme.isTransparent)}
+            copyLinkLabel="Copy link"
+            onDownload={handleDownload}
+            onCopyImage={handleCopyImage}
+            onShare={handleShare}
+            onCopyLink={
+              shareUrl
+                ? async () => {
+                    try {
+                      await navigator.clipboard.writeText(shareUrl);
+                      setFeedback("Link copied! Paste it as your Link sticker.");
+                    } catch {
+                      setFeedback(`Copy link: ${shareUrl}`);
+                    }
                   }
-                }}
-              >
-                Copy link
-              </Button>
-            ) : null}
-          </div>
-
-          {activeTheme.isTransparent ? (
-            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
-              Tip: Transparent PNG works best via <span className="font-extrabold">Download PNG</span> → Instagram Sticker tool.
-            </p>
-          ) : isLikelyInAppBrowser() ? (
-            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
-              Tip: Inside an app browser, tap <span className="font-extrabold">Download PNG</span> or open in Chrome/Safari to share to Story.
-            </p>
-          ) : null}
-
-          {feedback ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className="animate-pop-badge mt-2 text-[0.8125rem] font-bold text-success"
-            >
-              {feedback}
-            </p>
-          ) : null}
+                : undefined
+            }
+            renderedBlob={savedBlob}
+            showInstagramHelper={showIgHelper}
+            feedback={feedback}
+          />
           </div>
         </div>
       ) : null}

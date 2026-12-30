@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/Button";
+import { StoryShareActions } from "@/components/StoryShareActions";
 import { BRAND_NAME } from "@/lib/brand";
 import { getPosterDisplayUrl } from "@/lib/movie-games";
 import { ThemePickerRow } from "@/components/ThemePickerRow";
@@ -13,7 +13,7 @@ import { isRankingList, type TierRow } from "@/lib/tier-list";
 import { renderTierListBlob } from "@/lib/tier-story-card";
 import {
   blobToShareFile,
-  isLikelyInAppBrowser,
+  copyImageToClipboard,
   shareStoryFileSync,
   triggerBlobDownload,
 } from "@/lib/story-share";
@@ -45,6 +45,8 @@ export function TierStoryCardModal({
   const [theme, setTheme] = useState<StoryThemeId>(initialTheme);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [savedBlob, setSavedBlob] = useState<Blob | null>(null);
+  const [showIgHelper, setShowIgHelper] = useState(false);
   const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
 
   useEffect(() => {
@@ -111,15 +113,41 @@ export function TierStoryCardModal({
           ? cached.rawBlob
           : await renderTierListBlob({ username, title, subtitle, tiers, theme });
       triggerBlobDownload(rawBlob, filename);
+      setSavedBlob(rawBlob);
+      setShowIgHelper(true);
       setFeedback(
         activeTheme.isTransparent
-          ? "Transparent PNG saved! Add it over your photo in Instagram Story via Sticker."
-          : rankingMode
-          ? "Ranking Story PNG downloaded!"
-          : "Tier List Story PNG downloaded!"
+          ? "Transparent PNG saved!"
+          : "Saved to Gallery/Downloads!"
       );
     } catch {
       setFeedback("Could not export image.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCopyImage() {
+    setBusy(true);
+    setFeedback("");
+    try {
+      const cached = preparedRef.current;
+      const rawBlob =
+        cached?.key === renderKey
+          ? cached.rawBlob
+          : await renderTierListBlob({ username, title, subtitle, tiers, theme });
+      setSavedBlob(rawBlob);
+      const copied = await copyImageToClipboard(rawBlob);
+      if (copied) {
+        setShowIgHelper(true);
+        setFeedback("Image copied! Open Instagram Story & tap Paste.");
+      } else {
+        triggerBlobDownload(rawBlob, filename);
+        setShowIgHelper(true);
+        setFeedback("Copy unavailable here—saved to Gallery instead!");
+      }
+    } catch {
+      setFeedback("Could not copy image in this browser.");
     } finally {
       setBusy(false);
     }
@@ -129,13 +157,16 @@ export function TierStoryCardModal({
     setFeedback("");
     const cached = preparedRef.current;
     if (cached && cached.key === renderKey) {
+      setSavedBlob(cached.rawBlob);
       const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
       if (outcome.status === "shared") {
-        setFeedback("Shared!");
+        setShowIgHelper(true);
+        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
       } else if (outcome.status === "downloaded") {
-        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        setShowIgHelper(true);
+        setFeedback("Direct share isn’t supported here—saved image instead!");
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share to Story again.");
+        setFeedback("Card ready! Tap Share sheet again.");
       }
       return;
     }
@@ -151,16 +182,19 @@ export function TierStoryCardModal({
       });
       const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
       preparedRef.current = { key: renderKey, file, rawBlob };
+      setSavedBlob(rawBlob);
       const outcome = await shareStoryFileSync(file, rawBlob);
       if (outcome.status === "shared") {
-        setFeedback("Shared!");
+        setShowIgHelper(true);
+        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
       } else if (outcome.status === "downloaded") {
-        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        setShowIgHelper(true);
+        setFeedback("Direct share isn’t supported here—saved image instead!");
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share to Story again.");
+        setFeedback("Card ready! Tap Share sheet again.");
       }
     } catch {
-      setFeedback("Sharing unavailable—tap Download PNG instead.");
+      setFeedback("Sharing unavailable—tap Save for Instagram Story instead.");
     } finally {
       setBusy(false);
     }
@@ -322,72 +356,35 @@ export function TierStoryCardModal({
             />
           </div>
 
-          <div className="mt-3 flex flex-col gap-2">
-            {canTryShare ? (
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                fullWidth
-                onClick={handleShare}
-                disabled={busy}
-              >
-                {busy ? "Preparing..." : "Share to Story"}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant={canTryShare ? "secondary" : "primary"}
-              size="md"
-              fullWidth
-              onClick={handleDownload}
-              disabled={busy}
-            >
-              {busy
-                ? "Exporting..."
-                : rankingMode
-                ? "Download Ranking PNG (1080×1920)"
-                : "Download Tier PNG (1080×1920)"}
-            </Button>
-            {shareUrl ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                fullWidth
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(shareUrl);
-                    setFeedback("Share link copied!");
-                  } catch {
-                    setFeedback(`Copy link: ${shareUrl}`);
+          <StoryShareActions
+            busy={busy}
+            canTryShare={canTryShare}
+            isTransparent={Boolean(activeTheme.isTransparent)}
+            downloadLabel={
+              rankingMode
+                ? "Save Ranking for IG Story"
+                : "Save Tier List for IG Story"
+            }
+            copyLinkLabel="Copy share link"
+            onDownload={handleDownload}
+            onCopyImage={handleCopyImage}
+            onShare={handleShare}
+            onCopyLink={
+              shareUrl
+                ? async () => {
+                    try {
+                      await navigator.clipboard.writeText(shareUrl);
+                      setFeedback("Share link copied!");
+                    } catch {
+                      setFeedback(`Copy link: ${shareUrl}`);
+                    }
                   }
-                }}
-              >
-                Copy share link
-              </Button>
-            ) : null}
-          </div>
-
-          {activeTheme.isTransparent ? (
-            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
-              Tip: Transparent PNG works best via <span className="font-extrabold">Download PNG</span> → Instagram Sticker tool.
-            </p>
-          ) : isLikelyInAppBrowser() ? (
-            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
-              Tip: Inside an app browser, tap <span className="font-extrabold">Download PNG</span> or open in Chrome/Safari to share to Story.
-            </p>
-          ) : null}
-
-          {feedback ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className="animate-pop-badge mt-2 text-[0.8125rem] font-bold text-success"
-            >
-              {feedback}
-            </p>
-          ) : null}
+                : undefined
+            }
+            renderedBlob={savedBlob}
+            showInstagramHelper={showIgHelper}
+            feedback={feedback}
+          />
           </div>
         </div>
       ) : null}

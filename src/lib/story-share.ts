@@ -1,14 +1,12 @@
 /**
- * Shared mobile-reliable Story export & Web Share helper.
+ * Shared mobile-reliable Story export, Copy Image, & Web Share helper.
  *
- * Why this exists:
- * 1. Android Instagram Stories handles lightweight `image/jpeg` files much more
- *    reliably than large RGBA PNGs (alpha PNGs can open blank or silently fail).
- *    Transparent theme keeps `image/png` so alpha cutouts stay intact.
- * 2. Calling `navigator.share({ files: [file] })` asynchronously after fetching
- *    posters/rendering canvas loses transient user activation on Chrome/Safari.
- *    Modals pre-render `readyFile` in the background so Share fires synchronously
- *    inside the tap gesture, passing `{ files: [file] }` only (no extra `title`).
+ * Why Instagram Web Share sometimes opens blank on Android:
+ * Chrome's `navigator.share({ files })` shares a temporary FileProvider URI.
+ * Several Android Instagram builds open Stories from that intent without
+ * reading the image URI. Providing 1-tap **Save image → Open Instagram**
+ * (plus **Copy image** for pasting directly in Story and a long-pressable
+ * rendered `<img>`) gives creators a 100% reliable path on every phone.
  */
 
 export async function blobToShareFile(
@@ -19,7 +17,10 @@ export async function blobToShareFile(
   const stem = baseFilename.replace(/\.(png|jpe?g|webp)$/i, "");
 
   if (keepPng) {
-    return new File([blob], `${stem}.png`, { type: "image/png" });
+    return new File([blob], `${stem}.png`, {
+      type: "image/png",
+      lastModified: Date.now(),
+    });
   }
 
   try {
@@ -47,7 +48,10 @@ export async function blobToShareFile(
       });
 
       if (jpegBlob && jpegBlob.size > 0) {
-        return new File([jpegBlob], `${stem}.jpg`, { type: "image/jpeg" });
+        return new File([jpegBlob], `${stem}.jpg`, {
+          type: "image/jpeg",
+          lastModified: Date.now(),
+        });
       }
     } finally {
       URL.revokeObjectURL(objectUrl);
@@ -56,7 +60,10 @@ export async function blobToShareFile(
     // Fall back to original PNG blob if JPEG transcoding fails
   }
 
-  return new File([blob], `${stem}.png`, { type: "image/png" });
+  return new File([blob], `${stem}.png`, {
+    type: "image/png",
+    lastModified: Date.now(),
+  });
 }
 
 export function isLikelyInAppBrowser(): boolean {
@@ -92,6 +99,25 @@ export function triggerBlobDownload(blob: Blob | File, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+export async function copyImageToClipboard(pngBlob: Blob): Promise<boolean> {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== "function" ||
+    typeof ClipboardItem === "undefined"
+  ) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": pngBlob }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type ShareOutcome =
   | { status: "shared" }
   | { status: "aborted" }
@@ -100,16 +126,22 @@ export type ShareOutcome =
   | { status: "error"; message: string };
 
 /**
- * Calls `navigator.share({ files: [file] })` immediately without awaiting anything
- * beforehand when a pre-rendered `File` is supplied.
+ * Calls `navigator.share({ files: [freshFile] })` immediately without awaiting
+ * anything beforehand. Always clones a fresh File instance with a current
+ * timestamp so Chromium doesn't pass a stale backing handle on repeat shares.
  */
 export async function shareStoryFileSync(
   file: File,
   fallbackDownloadBlob?: Blob
 ): Promise<ShareOutcome> {
-  if (canShareFile(file)) {
+  const freshFile = new File([file], file.name, {
+    type: file.type || "image/jpeg",
+    lastModified: Date.now(),
+  });
+
+  if (canShareFile(freshFile)) {
     try {
-      await navigator.share({ files: [file] });
+      await navigator.share({ files: [freshFile] });
       return { status: "shared" };
     } catch (err) {
       const name = (err as { name?: string })?.name;
@@ -122,6 +154,6 @@ export async function shareStoryFileSync(
     }
   }
 
-  triggerBlobDownload(fallbackDownloadBlob ?? file, file.name);
+  triggerBlobDownload(fallbackDownloadBlob ?? freshFile, freshFile.name);
   return { status: "downloaded" };
 }
