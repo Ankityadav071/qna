@@ -412,3 +412,15 @@ dialog::backdrop {
   overscroll-behavior: contain;
   background-color: rgb(24 17 38 / 0.58);
 }
+
+dialog.bottom-sheet:modal {
+  margin: auto auto 0 auto;
+  width: min(100%, 420px);
+  max-width: 100%;
+  max-height: 88dvh;
+  overflow-y: auto;
+  border-radius: 24px 24px 0 0;
+  background-color: var(--surface-card);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-shadow: 0 -10px 32px -8px rgb(24 17 38 / 0.28);
+}

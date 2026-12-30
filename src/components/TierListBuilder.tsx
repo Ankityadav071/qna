@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TierStoryCardModal } from "@/components/TierStoryCardModal";
@@ -50,6 +50,93 @@ interface PointerDragState {
   active: boolean;
 }
 
+interface RemovedUndoState {
+  item: TierMovieItem;
+  from: string;
+  index: number;
+}
+
+function ListTypeCards({
+  creating,
+  onCreate,
+}: {
+  creating: "tier" | "ranking" | null;
+  onCreate: (mode: "tier" | "ranking") => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3">
+      <button
+        type="button"
+        onClick={() => onCreate("tier")}
+        disabled={creating !== null}
+        className="press-tactile flex w-full items-center gap-3 rounded-2xl border border-surface-border bg-white p-3.5 text-left shadow-[var(--shadow-note)] hover:border-violet-brand disabled:opacity-60 cursor-pointer"
+      >
+        <div
+          aria-hidden="true"
+          className="flex h-16 w-16 shrink-0 flex-col justify-center gap-1 rounded-xl bg-ink-primary p-2"
+        >
+          <div className="flex items-center gap-1">
+            <span className="h-2.5 w-3 rounded-xs bg-[#FF5E7E]" />
+            <span className="h-2.5 flex-1 rounded-xs bg-white/30" />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="h-2.5 w-3 rounded-xs bg-[#FFB443]" />
+            <span className="h-2.5 w-6 rounded-xs bg-white/30" />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="h-2.5 w-3 rounded-xs bg-[#7C3AED]" />
+            <span className="h-2.5 w-4 rounded-xs bg-white/30" />
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[1rem] font-extrabold text-ink-primary">
+            {creating === "tier" ? "Creating tier list…" : "New tier list"}
+          </p>
+          <p className="mt-0.5 text-[0.8125rem] text-ink-secondary">
+            Sort movies into S / A / B / C / D rows.
+          </p>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onCreate("ranking")}
+        disabled={creating !== null}
+        className="press-tactile flex w-full items-center gap-3 rounded-2xl border border-surface-border bg-white p-3.5 text-left shadow-[var(--shadow-note)] hover:border-violet-brand disabled:opacity-60 cursor-pointer"
+      >
+        <div
+          aria-hidden="true"
+          className="flex h-16 w-16 shrink-0 flex-col justify-center gap-1 rounded-xl bg-ink-primary p-2"
+        >
+          {[
+            { label: "1", color: "#F5C451" },
+            { label: "2", color: "#E2E8F0" },
+            { label: "3", color: "#FB923C" },
+          ].map((row) => (
+            <div key={row.label} className="flex items-center gap-1">
+              <span
+                className="flex h-2.5 w-3 items-center justify-center rounded-xs text-[0.45rem] font-extrabold text-ink-primary"
+                style={{ backgroundColor: row.color }}
+              >
+                {row.label}
+              </span>
+              <span className="h-2.5 flex-1 rounded-xs bg-white/30" />
+            </div>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[1rem] font-extrabold text-ink-primary">
+            {creating === "ranking" ? "Creating ranking…" : "New ranking"}
+          </p>
+          <p className="mt-0.5 text-[0.8125rem] text-ink-secondary">
+            Order movies from #1 down to your last pick.
+          </p>
+        </div>
+      </button>
+    </div>
+  );
+}
+
 export function TierListBuilder({
   userId,
   username,
@@ -67,6 +154,12 @@ export function TierListBuilder({
   );
 
   const [lists, setLists] = useState<OwnedTierList[]>(initialLists);
+  const [prevInitial, setPrevInitial] = useState<OwnedTierList[]>(initialLists);
+  if (initialLists !== prevInitial) {
+    setPrevInitial(initialLists);
+    setLists(initialLists);
+  }
+
   const [activeId, setActiveId] = useState<string | null>(
     initialLists[0]?.id ?? null
   );
@@ -88,18 +181,25 @@ export function TierListBuilder({
     activeList?.unranked || []
   );
 
-  const [syncState, setSyncState] = useState<"synced" | "saving" | "local">(
-    "synced"
+  const [syncState, setSyncState] = useState<"saved" | "saving" | "error">(
+    "saved"
   );
   const [dirty, setDirty] = useState(false);
 
   const [selected, setSelected] = useState<{ itemId: string; from: string } | null>(
     null
   );
+  const [editingTierId, setEditingTierId] = useState<string | null>(null);
+  const [showNewCards, setShowNewCards] = useState(false);
+  const [undoState, setUndoState] = useState<RemovedUndoState | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
   const [dragState, setDragState] = useState<PointerDragState | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragRef = useRef<PointerDragState | null>(null);
-  const [editingTiers, setEditingTiers] = useState(false);
+
+  const itemSheetRef = useRef<HTMLDialogElement | null>(null);
+  const tierSheetRef = useRef<HTMLDialogElement | null>(null);
 
   const [tmdbList, setTmdbList] = useState<"trending" | "popular" | "top_rated">(
     "trending"
@@ -132,16 +232,61 @@ export function TierListBuilder({
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [confirmDeleteList, setConfirmDeleteList] = useState(false);
 
   const rankingMode = isRankingList(tiers);
   const activeTheme = getStoryTheme(theme);
 
+  const selectedItem = (() => {
+    if (!selected) return null;
+    const pool =
+      selected.from === "unranked"
+        ? unranked
+        : tiers.find((t) => t.id === selected.from)?.items ?? [];
+    const idx = pool.findIndex((m) => m.id === selected.itemId);
+    if (idx < 0) return null;
+    return { item: pool[idx], index: idx, total: pool.length };
+  })();
+
+  const editingTierIdx = editingTierId
+    ? tiers.findIndex((t) => t.id === editingTierId)
+    : -1;
+  const editingTier = editingTierIdx >= 0 ? tiers[editingTierIdx] : null;
+
+  useEffect(() => {
+    const dialog = itemSheetRef.current;
+    if (!dialog) return;
+    if (selectedItem && !dialog.open) {
+      dialog.showModal();
+    } else if (!selectedItem && dialog.open) {
+      dialog.close();
+    }
+  }, [selectedItem]);
+
+  useEffect(() => {
+    const dialog = tierSheetRef.current;
+    if (!dialog) return;
+    if (editingTier && !dialog.open) {
+      dialog.showModal();
+    } else if (!editingTier && dialog.open) {
+      dialog.close();
+    }
+  }, [editingTier]);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
   function loadListIntoEditor(list: OwnedTierList) {
     setActiveId(list.id);
     setSelected(null);
+    setEditingTierId(null);
+    setShowNewCards(false);
+    setConfirmDeleteList(false);
     setDirty(false);
-    setSyncState("synced");
-    setEditingTiers(false);
+    setSyncState("saved");
 
     interface TierDraftSnapshot {
       title: string;
@@ -177,7 +322,7 @@ export function TierListBuilder({
     setUnranked(src.unranked);
     if (restored) {
       setDirty(true);
-      setSyncState("local");
+      setSyncState("error");
     }
   }
 
@@ -218,6 +363,66 @@ export function TierListBuilder({
     };
   }, [search]);
 
+  const persistList = useCallback(
+    async (
+      listId: string,
+      payload: {
+        title: string;
+        subtitle: string | null;
+        is_public: boolean;
+        theme: StoryThemeId;
+        tiers: TierRow[];
+        unranked: TierMovieItem[];
+      }
+    ) => {
+      setSyncState("saving");
+      try {
+        const supabase = createClient();
+        const updatedAt = new Date().toISOString();
+        const { error: upErr } = await supabase
+          .from("tier_lists")
+          .update({ ...payload, updated_at: updatedAt })
+          .eq("id", listId);
+
+        if (upErr) {
+          setSyncState("error");
+          return;
+        }
+        setLists((prev) =>
+          prev.map((l) =>
+            l.id === listId ? { ...l, ...payload, updated_at: updatedAt } : l
+          )
+        );
+        try {
+          window.localStorage.removeItem(`qna_tier_${listId}`);
+        } catch {
+          // ignore
+        }
+        setDirty(false);
+        setSyncState("saved");
+      } catch {
+        setSyncState("error");
+      }
+    },
+    []
+  );
+
+  function buildPayload() {
+    return {
+      title: title.trim() || "Untitled List",
+      subtitle: subtitle.trim() || null,
+      is_public: isPublic,
+      theme,
+      tiers,
+      unranked,
+    };
+  }
+
+  function retrySave() {
+    if (!activeList) return;
+    void persistList(activeList.id, buildPayload());
+  }
+
   // Live auto-sync to localStorage + Supabase
   useEffect(() => {
     if (!activeList || !dirty) return;
@@ -240,41 +445,12 @@ export function TierListBuilder({
       // ignore quota errors
     }
 
-    const timer = window.setTimeout(async () => {
-      setSyncState("saving");
-      try {
-        const supabase = createClient();
-        const updatedAt = new Date().toISOString();
-        const { error: upErr } = await supabase
-          .from("tier_lists")
-          .update({ ...payload, updated_at: updatedAt })
-          .eq("id", activeList.id);
-
-        if (upErr) {
-          setSyncState("local");
-          return;
-        }
-        setLists((prev) =>
-          prev.map((l) =>
-            l.id === activeList.id
-              ? { ...l, ...payload, updated_at: updatedAt }
-              : l
-          )
-        );
-        try {
-          window.localStorage.removeItem(`qna_tier_${activeList.id}`);
-        } catch {
-          // ignore
-        }
-        setDirty(false);
-        setSyncState("synced");
-      } catch {
-        setSyncState("local");
-      }
+    const timer = window.setTimeout(() => {
+      void persistList(activeList.id, payload);
     }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [activeList, dirty, title, subtitle, isPublic, theme, tiers, unranked]);
+  }, [activeList, dirty, title, subtitle, isPublic, theme, tiers, unranked, persistList]);
 
   function markDirty() {
     setDirty(true);
@@ -314,7 +490,7 @@ export function TierListBuilder({
         .single();
 
       if (insErr || !data) {
-        setError("Could not create list right now.");
+        setError("Couldn’t create list right now. Please try again.");
         return;
       }
 
@@ -328,8 +504,8 @@ export function TierListBuilder({
       loadListIntoEditor(created);
       setStatus(
         mode === "ranking"
-          ? "Ranking list created! Add movies below to rank #1, #2, #3…"
-          : "Tier list created! Add movies below to drag into S/A/B/C/D."
+          ? "Ranking list created! Add movies below."
+          : "Tier list created! Add movies below."
       );
       router.refresh();
     } finally {
@@ -342,6 +518,7 @@ export function TierListBuilder({
     const targetId = activeList.id;
     const next = lists.filter((l) => l.id !== targetId);
     setLists(next);
+    setConfirmDeleteList(false);
     if (next[0]) loadListIntoEditor(next[0]);
     else setActiveId(null);
     setStatus("List deleted.");
@@ -351,9 +528,12 @@ export function TierListBuilder({
       // ignore
     }
     const supabase = createClient();
-    const { error: delErr } = await supabase.from("tier_lists").delete().eq("id", targetId);
+    const { error: delErr } = await supabase
+      .from("tier_lists")
+      .delete()
+      .eq("id", targetId);
     if (delErr) {
-      setError("Could not delete that list right now.");
+      setError("Couldn’t delete that list right now.");
     }
     router.refresh();
   }
@@ -361,7 +541,6 @@ export function TierListBuilder({
   function addMovie(item: Omit<TierMovieItem, "id">) {
     const newItem: TierMovieItem = { ...item, id: makeItemId() };
     if (rankingMode) {
-      // In Ranking mode, drop new movie right into the numbered list (#1, #2, #3...)
       setTiers((prev) =>
         prev.map((row, i) =>
           i === 0 ? { ...row, items: [...row.items, newItem] } : row
@@ -372,27 +551,36 @@ export function TierListBuilder({
     }
     setSearch("");
     setResults([]);
+    setStatus(`Added “${item.title}”.`);
     markDirty();
   }
 
   async function handleCustomUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const cleanTitle = manualTitle.trim() || "Custom Movie";
+    const cleanTitle = manualTitle.trim();
+    if (!cleanTitle) {
+      setError("Enter a movie title first, then upload its poster.");
+      e.target.value = "";
+      return;
+    }
     const cleanYear = /^\d{4}$/.test(manualYear.trim())
       ? manualYear.trim()
       : null;
+
     setUploading(true);
     setError("");
     try {
       const { blob, ext, contentType } = await resizeMoviePoster(file);
-      const path = `${userId}/tier-${Date.now()}.${ext}`;
+      const path = `${userId}/tier-${Date.now()}-${Math.floor(
+        Math.random() * 1000
+      )}.${ext}`;
       const supabase = createClient();
       const { error: upErr } = await supabase.storage
         .from("movie-posters")
         .upload(path, blob, { contentType, upsert: true });
       if (upErr) {
-        setError("Could not upload poster image.");
+        setError("Couldn’t upload poster image.");
         return;
       }
       const { data: pub } = supabase.storage
@@ -419,7 +607,8 @@ export function TierListBuilder({
     itemId: string,
     from: string,
     to: string,
-    insertIndex?: number
+    insertIndex?: number,
+    keepSelected = true
   ) {
     let moving: TierMovieItem | null = null;
     const nextUnranked = [...unranked];
@@ -464,11 +653,11 @@ export function TierListBuilder({
 
     setTiers(nextTiers);
     setUnranked(nextUnranked);
-    setSelected({ itemId: moving.id, from: to });
+    setSelected(keepSelected ? { itemId: moving.id, from: to } : null);
     markDirty();
   }
 
-  function nudgeItem(itemId: string, from: string, dir: -1 | 1) {
+  function nudgeItem(itemId: string, from: string, dir: -1 | 1, keepSelected = true) {
     const list =
       from === "unranked"
         ? unranked
@@ -476,10 +665,18 @@ export function TierListBuilder({
     const idx = list.findIndex((i) => i.id === itemId);
     const nextIdx = idx + dir;
     if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
-    moveItem(itemId, from, from, nextIdx);
+    moveItem(itemId, from, from, nextIdx, keepSelected);
   }
 
   function removeItemById(itemId: string, from: string) {
+    const list =
+      from === "unranked"
+        ? unranked
+        : tiers.find((r) => r.id === from)?.items || [];
+    const idx = list.findIndex((i) => i.id === itemId);
+    if (idx < 0) return;
+    const removed = list[idx];
+
     if (from === "unranked") {
       setUnranked((prev) => prev.filter((i) => i.id !== itemId));
     } else {
@@ -492,10 +689,40 @@ export function TierListBuilder({
       );
     }
     if (selected?.itemId === itemId) setSelected(null);
+
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoState({ item: removed, from, index: idx });
+    undoTimerRef.current = window.setTimeout(() => setUndoState(null), 6000);
     markDirty();
   }
 
-  // Pointer-based touch + mouse drag-and-drop (works smoothly on mobile & desktop!)
+  function handleUndoRemove() {
+    if (!undoState) return;
+    const { item, from, index } = undoState;
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoState(null);
+
+    if (from === "unranked") {
+      setUnranked((prev) => {
+        const copy = [...prev];
+        copy.splice(Math.max(0, Math.min(index, copy.length)), 0, item);
+        return copy;
+      });
+    } else {
+      setTiers((prev) =>
+        prev.map((r) => {
+          if (r.id !== from) return r;
+          const copy = [...r.items];
+          copy.splice(Math.max(0, Math.min(index, copy.length)), 0, item);
+          return { ...r, items: copy };
+        })
+      );
+    }
+    setStatus(`Restored “${item.title}”.`);
+    markDirty();
+  }
+
+  // Pointer-based touch + mouse drag-and-drop (extra alongside tap sheets)
   function findDropTargetAt(
     clientX: number,
     clientY: number
@@ -521,7 +748,7 @@ export function TierListBuilder({
   ) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const st: PointerDragState = {
+    dragRef.current = {
       item,
       from,
       startX: e.clientX,
@@ -530,7 +757,6 @@ export function TierListBuilder({
       y: e.clientY,
       active: false,
     };
-    dragRef.current = st;
   }
 
   function onTilePointerMove(e: React.PointerEvent<HTMLElement>) {
@@ -558,14 +784,12 @@ export function TierListBuilder({
     if (curr.active) {
       const hit = findDropTargetAt(e.clientX, e.clientY);
       if (hit) {
-        moveItem(curr.item.id, curr.from, hit.zone, hit.index);
+        moveItem(curr.item.id, curr.from, hit.zone, hit.index, false);
       }
       setDragState(null);
       setDropTarget(null);
-    } else {
-      // Tap selects/deselects for mobile tap-to-move bar
-      const isSel = selected?.itemId === curr.item.id;
-      setSelected(isSel ? null : { itemId: curr.item.id, from: curr.from });
+    } else if (!rankingMode) {
+      setSelected({ itemId: curr.item.id, from: curr.from });
     }
   }
 
@@ -585,10 +809,12 @@ export function TierListBuilder({
   function addCustomTier() {
     if (tiers.length >= 8) return;
     const color = TIER_COLORS[tiers.length % TIER_COLORS.length];
+    const newId = makeTierId();
     setTiers((prev) => [
       ...prev,
-      { id: makeTierId(), label: "NEW", color, items: [] },
+      { id: newId, label: "NEW", color, items: [] },
     ]);
+    setEditingTierId(newId);
     markDirty();
   }
 
@@ -612,6 +838,7 @@ export function TierListBuilder({
       setUnranked((prev) => [...prev, ...target.items]);
     }
     setTiers((prev) => prev.filter((r) => r.id !== id));
+    setEditingTierId(null);
     markDirty();
   }
 
@@ -636,25 +863,25 @@ export function TierListBuilder({
     const isSel = selected?.itemId === item.id;
     const isDragging = dragState?.active && dragState.item.id === item.id;
     return (
-      <div
+      <button
         key={item.id}
+        type="button"
         data-drop-zone={containerId}
         data-drop-idx={idx}
         onPointerDown={(e) => onTilePointerDown(e, item, containerId)}
         onPointerMove={onTilePointerMove}
         onPointerUp={onTilePointerUp}
         onPointerCancel={onTilePointerUp}
-        style={{ touchAction: "none" }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setSelected(isSel ? null : { itemId: item.id, from: containerId });
+        onClick={(e) => {
+          // Pointer events handle mouse/touch taps; keep click for keyboard activation.
+          if (e.detail === 0) {
+            setSelected({ itemId: item.id, from: containerId });
           }
         }}
+        style={{ touchAction: "none" }}
+        aria-label={`Move ${item.title}`}
         title={item.title}
-        className={`relative h-[66px] w-[44px] shrink-0 overflow-hidden rounded-md border select-none cursor-grab active:cursor-grabbing transition-transform ${
+        className={`relative h-[68px] w-[48px] min-h-11 min-w-11 shrink-0 overflow-hidden rounded-lg border p-0 select-none cursor-grab active:cursor-grabbing transition-transform ${
           isDragging
             ? "opacity-40 scale-95 border-amber-brand"
             : isSel
@@ -671,53 +898,36 @@ export function TierListBuilder({
             className="pointer-events-none h-full w-full object-cover"
           />
         ) : (
-          <div className="pointer-events-none flex h-full w-full items-center justify-center bg-slate-700 p-0.5 text-center text-[0.5rem] leading-tight font-bold text-white">
-            {item.title.slice(0, 14)}
-          </div>
+          <span className="pointer-events-none flex h-full w-full items-center justify-center bg-slate-700 p-1 text-center text-[0.6875rem] leading-tight font-bold text-white">
+            {item.title.slice(0, 12)}
+          </span>
         )}
-      </div>
+      </button>
     );
   }
 
-  // Empty state: choose Tier List OR Ranking List distinctly
+  // Empty state: two clear creator cards with previews
   if (!activeList) {
     return (
-      <Card as="section" padding="lg" className="animate-hero-rise text-center">
-        <p className="text-[0.75rem] font-extrabold tracking-[0.04em] text-violet-deep">
-          ✨ SHAREABLE LISTS
-        </p>
-        <h1 className="mt-1 text-section text-ink-primary">
-          Tier Lists &amp; Movie Rankings
-        </h1>
-        <p className="mt-2 text-[0.9375rem] text-ink-secondary">
-          Pick a format below — built for Story sharing with live sync &amp; themes.
-        </p>
+      <Card as="section" padding="lg" className="animate-hero-rise">
+        <div className="text-center">
+          <h1 className="text-section text-ink-primary">
+            Tier Lists &amp; Rankings
+          </h1>
+          <p className="mt-2 text-[0.9375rem] text-ink-secondary">
+            Pick a format to start building a shareable movie list.
+          </p>
+        </div>
         {error ? (
-          <p role="alert" className="mt-2 text-[0.8125rem] font-semibold text-danger">
+          <p
+            role="alert"
+            className="mt-3 rounded-xl bg-danger-bg px-3 py-2 text-[0.8125rem] font-semibold text-danger"
+          >
             {error}
           </p>
         ) : null}
-        <div className="mt-5 flex flex-col gap-2.5">
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            fullWidth
-            onClick={() => handleCreateList("tier")}
-            disabled={creating !== null}
-          >
-            {creating === "tier" ? "Creating…" : "🏆 Create Tier List (S / A / B / C / D)"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            fullWidth
-            onClick={() => handleCreateList("ranking")}
-            disabled={creating !== null}
-          >
-            {creating === "ranking" ? "Creating…" : "🏅 Create Ranking List (#1, #2, #3…)"}
-          </Button>
+        <div className="mt-5">
+          <ListTypeCards creating={creating} onCreate={handleCreateList} />
         </div>
       </Card>
     );
@@ -736,7 +946,7 @@ export function TierListBuilder({
       {/* Floating ghost poster while dragging on touch or mouse */}
       {dragState?.active ? (
         <div
-          className="pointer-events-none fixed z-50 h-[66px] w-[44px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-md border-2 border-amber-brand shadow-2xl"
+          className="pointer-events-none fixed z-50 h-[68px] w-[48px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border-2 border-amber-brand shadow-2xl"
           style={{ left: dragState.x, top: dragState.y }}
         >
           {(() => {
@@ -749,7 +959,7 @@ export function TierListBuilder({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={gUrl} alt="" className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-slate-800 p-0.5 text-center text-[0.4375rem] font-bold text-white">
+              <div className="flex h-full w-full items-center justify-center bg-slate-800 p-1 text-center text-[0.6875rem] font-bold text-white">
                 {dragState.item.title.slice(0, 10)}
               </div>
             );
@@ -760,49 +970,64 @@ export function TierListBuilder({
       {/* Main Editor Card */}
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-soft px-2.5 py-1 text-[0.6875rem] font-extrabold text-violet-deep">
-            {rankingMode ? "🏅 Ranking" : "🏆 Tier List"} ·{" "}
-            {syncState === "saving"
-              ? "Saving…"
-              : syncState === "local"
-              ? "Saved locally"
-              : "Synced ✓"}
-          </span>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleCreateList("tier")}
-              disabled={creating !== null}
-              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+          <div className="flex items-center gap-2">
+            <span
+              role="status"
+              aria-live="polite"
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-extrabold ${
+                syncState === "error"
+                  ? "bg-danger-bg text-danger"
+                  : syncState === "saving"
+                  ? "bg-surface-soft text-violet-deep"
+                  : "bg-success-bg text-success"
+              }`}
             >
-              + Tier
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCreateList("ranking")}
-              disabled={creating !== null}
-              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-ink-primary px-2.5 text-[0.6875rem] font-extrabold text-white cursor-pointer"
-            >
-              + Ranking
-            </button>
+              {syncState === "saving"
+                ? "Saving…"
+                : syncState === "error"
+                ? "Couldn’t save"
+                : "Saved"}
+            </span>
+            {syncState === "error" ? (
+              <button
+                type="button"
+                onClick={retrySave}
+                className="press-tactile inline-flex min-h-11 items-center rounded-full border border-danger/50 bg-white px-3 text-[0.8125rem] font-extrabold text-danger cursor-pointer"
+              >
+                Retry
+              </button>
+            ) : null}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowNewCards((v) => !v)}
+            className="press-tactile inline-flex min-h-11 items-center rounded-full border border-surface-border-strong bg-surface-soft px-3.5 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
+          >
+            {showNewCards ? "Close" : "+ New list"}
+          </button>
         </div>
+
+        {showNewCards ? (
+          <div className="mt-3 rounded-2xl bg-surface-soft p-2.5">
+            <ListTypeCards creating={creating} onCreate={handleCreateList} />
+          </div>
+        ) : null}
 
         {/* Switch between saved Tier & Ranking lists */}
         {lists.length > 1 ? (
-          <div className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {lists.map((l) => (
               <button
                 key={l.id}
                 type="button"
                 onClick={() => loadListIntoEditor(l)}
-                className={`shrink-0 min-h-8 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+                className={`shrink-0 min-h-11 rounded-full border px-3.5 text-[0.8125rem] font-extrabold cursor-pointer ${
                   l.id === activeList.id
                     ? "border-violet-brand bg-violet-brand text-white"
                     : "border-surface-border bg-surface-soft text-ink-secondary"
                 }`}
               >
-                {isRankingList(l.tiers) ? "🏅 " : "🏆 "}
                 {l.title}
               </button>
             ))}
@@ -818,18 +1043,15 @@ export function TierListBuilder({
             markDirty();
           }}
           aria-label="List title"
-          className="mt-2.5 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
+          className="mt-3 min-h-12 w-full rounded-xl border border-surface-border-strong bg-white px-3.5 py-2 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
         />
 
-        {/* LIVE Theme Swatches right above the board so changes show IMMEDIATELY */}
+        {/* Theme swatches */}
         <div
-          className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          className="mt-3 flex items-center gap-2 overflow-x-auto pb-0.5"
           role="group"
           aria-label="Board theme"
         >
-          <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
-            Theme:
-          </span>
           {STORY_THEMES.map((item) => {
             const active = theme === item.id;
             return (
@@ -841,7 +1063,7 @@ export function TierListBuilder({
                   setTheme(item.id);
                   markDirty();
                 }}
-                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                className={`press-tactile inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-[0.8125rem] font-extrabold cursor-pointer ${
                   active
                     ? "border-ink-primary bg-ink-primary text-white"
                     : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
@@ -849,7 +1071,7 @@ export function TierListBuilder({
               >
                 <span
                   aria-hidden="true"
-                  className="h-3 w-3 rounded-full"
+                  className="h-3.5 w-3.5 rounded-full"
                   style={{ background: item.previewCss }}
                 />
                 <span>{item.label}</span>
@@ -858,33 +1080,23 @@ export function TierListBuilder({
           })}
         </div>
 
-        {/* Live Themed Board Frame */}
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[0.75rem] font-extrabold text-ink-secondary">
-            {rankingMode
-              ? "Drag rows or use ↑ / ↓ to reorder"
-              : "Drag posters (touch or mouse)"}
-          </span>
-          {!rankingMode ? (
-            <button
-              type="button"
-              onClick={() => setEditingTiers((v) => !v)}
-              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2 cursor-pointer"
-            >
-              {editingTiers ? "Done" : "Edit tiers"}
-            </button>
-          ) : null}
-        </div>
+        {/* Helper caption */}
+        <p className="mt-3 text-[0.8125rem] font-semibold text-ink-secondary">
+          {rankingMode
+            ? "Drag handle or tap arrows to reorder. Tap ••• for more."
+            : "Tap any movie to move or remove it. Drag works too."}
+        </p>
 
+        {/* Live Themed Board Frame */}
         <div
           className="mt-2 rounded-2xl p-2 shadow-[var(--shadow-note)] transition-all"
           style={{ background: activeTheme.previewCss }}
         >
-          <div className="flex flex-col gap-1.5 rounded-xl bg-black/55 p-1.5">
+          <div className="flex flex-col gap-2 rounded-xl bg-black/55 p-2">
             {rankingMode ? (
               (tiers[0]?.items || []).length === 0 ? (
-                <p className="py-6 text-center text-[0.8125rem] font-semibold text-white/80">
-                  Add movies below to start ranking #1, #2, #3…
+                <p className="py-8 text-center text-[0.9375rem] font-semibold text-white/85">
+                  Add movies below to start your #1 ranking.
                 </p>
               ) : (
                 (tiers[0]?.items || []).map((item, idx) => {
@@ -895,6 +1107,7 @@ export function TierListBuilder({
                   );
                   const isDragging =
                     dragState?.active && dragState.item.id === item.id;
+                  const totalItems = tiers[0]?.items.length || 0;
                   return (
                     <div
                       key={item.id}
@@ -908,12 +1121,12 @@ export function TierListBuilder({
                       onPointerUp={onTilePointerUp}
                       onPointerCancel={onTilePointerUp}
                       style={{ touchAction: "none" }}
-                      className={`flex items-center gap-2 rounded-xl bg-white/12 p-1.5 select-none cursor-grab active:cursor-grabbing ${
+                      className={`flex items-center gap-2 rounded-xl bg-white/14 p-1.5 select-none cursor-grab active:cursor-grabbing ${
                         isDragging ? "opacity-45 ring-2 ring-amber-brand" : ""
                       }`}
                     >
                       <span
-                        className="inline-flex h-8 w-9 shrink-0 items-center justify-center rounded-lg text-[0.75rem] font-extrabold"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[1rem] font-extrabold"
                         style={{
                           backgroundColor:
                             idx === 0
@@ -922,11 +1135,25 @@ export function TierListBuilder({
                               ? "#E2E8F0"
                               : idx === 2
                               ? "#FB923C"
-                              : "rgba(255,255,255,0.2)",
+                              : "rgba(255,255,255,0.22)",
                           color: idx <= 2 ? "#181126" : "#FFFFFF",
                         }}
                       >
-                        #{idx + 1}
+                        {idx + 1}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-white/70"
+                        title="Drag to reorder"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                          <circle cx="5" cy="4" r="1.4" />
+                          <circle cx="11" cy="4" r="1.4" />
+                          <circle cx="5" cy="8" r="1.4" />
+                          <circle cx="11" cy="8" r="1.4" />
+                          <circle cx="5" cy="12" r="1.4" />
+                          <circle cx="11" cy="12" r="1.4" />
+                        </svg>
                       </span>
                       {pUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -934,45 +1161,47 @@ export function TierListBuilder({
                           src={pUrl}
                           alt={item.title}
                           draggable={false}
-                          className="pointer-events-none h-11 w-7.5 shrink-0 rounded object-cover"
+                          className="pointer-events-none h-12 w-8 shrink-0 rounded object-cover"
                         />
                       ) : null}
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[0.8125rem] font-extrabold text-white">
+                        <p className="truncate text-[0.9375rem] font-extrabold text-white">
                           {item.title}
                         </p>
                         {item.year ? (
-                          <p className="text-[0.6875rem] font-semibold text-white/70">
+                          <p className="text-[0.8125rem] font-semibold text-white/75">
                             {item.year}
                           </p>
                         ) : null}
                       </div>
-                      <div className="flex items-center gap-0.5">
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           aria-label={`Move ${item.title} up`}
                           disabled={idx === 0}
-                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, -1)}
-                          className="h-7 w-7 rounded bg-white/15 text-[0.75rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, -1, false)}
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
                         >
                           ↑
                         </button>
                         <button
                           type="button"
                           aria-label={`Move ${item.title} down`}
-                          disabled={idx === (tiers[0]?.items.length || 0) - 1}
-                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, 1)}
-                          className="h-7 w-7 rounded bg-white/15 text-[0.75rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                          disabled={idx === totalItems - 1}
+                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, 1, false)}
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-bold text-white disabled:opacity-30 cursor-pointer"
                         >
                           ↓
                         </button>
                         <button
                           type="button"
-                          aria-label={`Remove ${item.title}`}
-                          onClick={() => removeItemById(item.id, RANKING_ROW_ID)}
-                          className="h-7 w-7 rounded bg-danger/85 text-[0.75rem] font-bold text-white cursor-pointer"
+                          aria-label={`More actions for ${item.title}`}
+                          onClick={() =>
+                            setSelected({ itemId: item.id, from: RANKING_ROW_ID })
+                          }
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/18 text-[1rem] font-extrabold text-white cursor-pointer"
                         >
-                          ×
+                          ⋯
                         </button>
                       </div>
                     </div>
@@ -981,24 +1210,42 @@ export function TierListBuilder({
               )
             ) : (
               <>
-                {tiers.map((row, idx) => (
+                {tiers.map((row) => (
                   <div key={row.id} className="flex flex-col gap-1">
                     <div
                       data-drop-zone={row.id}
-                      className={`flex min-h-[76px] items-stretch overflow-hidden rounded-xl bg-white/10 transition-all ${
+                      className={`flex min-h-[84px] items-stretch overflow-hidden rounded-xl bg-white/10 transition-all ${
                         dropTarget === row.id ? "ring-2 ring-amber-brand bg-white/20" : ""
                       }`}
                     >
-                      <div
-                        className="flex w-12 shrink-0 items-center justify-center px-1 text-center text-[0.875rem] font-extrabold text-ink-primary"
+                      <button
+                        type="button"
+                        onClick={() => setEditingTierId(row.id)}
+                        aria-label={`Edit tier ${row.label}`}
+                        className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 px-1 text-center text-[0.9375rem] font-extrabold text-ink-primary cursor-pointer"
                         style={{ backgroundColor: row.color }}
                       >
-                        {row.label}
-                      </div>
-                      <div className="flex flex-1 flex-wrap items-center gap-1.5 p-1.5">
+                        <span className="max-w-full truncate">{row.label}</span>
+                        <svg
+                          aria-hidden="true"
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="opacity-75"
+                        >
+                          <path d="M12 20h9" />
+                          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                        </svg>
+                      </button>
+                      <div className="flex flex-1 flex-wrap items-center gap-2 p-2">
                         {row.items.length === 0 ? (
-                          <span className="pointer-events-none px-1 text-[0.6875rem] font-semibold text-white/60">
-                            Drop here
+                          <span className="pointer-events-none px-1 text-[0.8125rem] font-semibold text-white/65">
+                            Empty tier
                           </span>
                         ) : (
                           row.items.map((item, itemIdx) =>
@@ -1007,68 +1254,15 @@ export function TierListBuilder({
                         )}
                       </div>
                     </div>
-
-                    {editingTiers ? (
-                      <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-black/50 p-2">
-                        <input
-                          type="text"
-                          maxLength={10}
-                          value={row.label}
-                          onChange={(e) => renameTier(row.id, e.target.value)}
-                          aria-label="Tier label"
-                          className="w-16 rounded-lg bg-white px-2 py-1 text-[0.875rem] font-extrabold text-ink-primary"
-                        />
-                        <div className="flex gap-1">
-                          {TIER_COLORS.map((c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              aria-label={`Set tier color ${c}`}
-                              onClick={() => recolorTier(row.id, c)}
-                              className={`h-5 w-5 rounded-full cursor-pointer ${
-                                row.color === c ? "ring-2 ring-white" : ""
-                              }`}
-                              style={{ backgroundColor: c }}
-                            />
-                          ))}
-                        </div>
-                        <div className="ml-auto flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => moveTierRow(idx, -1)}
-                            disabled={idx === 0}
-                            className="h-7 w-7 rounded bg-white/15 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveTierRow(idx, 1)}
-                            disabled={idx === tiers.length - 1}
-                            className="h-7 w-7 rounded bg-white/15 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteTierRow(row.id)}
-                            disabled={tiers.length <= 1}
-                            className="h-7 rounded bg-danger px-2 text-white text-[0.6875rem] font-bold disabled:opacity-35 cursor-pointer"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 ))}
-                {editingTiers && tiers.length < 8 ? (
+                {tiers.length < 8 ? (
                   <button
                     type="button"
                     onClick={addCustomTier}
-                    className="mt-1 min-h-9 rounded-xl border border-dashed border-white/50 text-[0.75rem] font-extrabold text-white hover:bg-white/10 cursor-pointer"
+                    className="mt-1 min-h-11 rounded-xl border border-dashed border-white/50 text-[0.8125rem] font-extrabold text-white hover:bg-white/10 cursor-pointer"
                   >
-                    + Add custom tier
+                    + Add tier
                   </button>
                 ) : null}
               </>
@@ -1076,66 +1270,23 @@ export function TierListBuilder({
           </div>
         </div>
 
-        {/* Tap-to-move bar for Tier List mode */}
-        {!rankingMode && selected ? (
-          <div className="mt-2.5 rounded-2xl border border-amber-brand bg-surface-tint p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 truncate text-[0.75rem] font-extrabold text-ink-primary">
-                {(() => {
-                  const sourceList =
-                    selected.from === "unranked"
-                      ? unranked
-                      : tiers.find((t) => t.id === selected.from)?.items ?? [];
-                  return (
-                    sourceList.find((m) => m.id === selected.itemId)?.title ??
-                    "Move movie"
-                  );
-                })()}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => nudgeItem(selected.itemId, selected.from, -1)}
-                  className="min-h-8 rounded-full bg-white px-2.5 text-[0.75rem] font-extrabold text-ink-primary shadow-xs cursor-pointer"
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  onClick={() => nudgeItem(selected.itemId, selected.from, 1)}
-                  className="min-h-8 rounded-full bg-white px-2.5 text-[0.75rem] font-extrabold text-ink-primary shadow-xs cursor-pointer"
-                >
-                  →
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeItemById(selected.itemId, selected.from)}
-                  className="min-h-8 rounded-full bg-danger-bg px-2.5 text-[0.75rem] font-extrabold text-danger cursor-pointer"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {tiers.map((row) => (
-                <button
-                  key={`mv-${row.id}`}
-                  type="button"
-                  onClick={() => moveItem(selected.itemId, selected.from, row.id)}
-                  className="min-h-8 rounded-full px-2.5 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
-                  style={{ backgroundColor: row.color }}
-                >
-                  {row.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => moveItem(selected.itemId, selected.from, "unranked")}
-                className="min-h-8 rounded-full bg-white px-2.5 text-[0.6875rem] font-extrabold text-ink-secondary cursor-pointer"
-              >
-                Pool
-              </button>
-            </div>
+        {/* Undo banner when a movie is removed */}
+        {undoState ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="animate-pop-badge mt-3 flex items-center justify-between gap-2 rounded-2xl border border-ink-primary/15 bg-ink-primary px-3.5 py-2 text-white"
+          >
+            <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-bold">
+              Removed “{undoState.item.title}”.
+            </span>
+            <button
+              type="button"
+              onClick={handleUndoRemove}
+              className="press-tactile inline-flex min-h-11 shrink-0 items-center rounded-full bg-white px-4 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
+            >
+              Undo
+            </button>
           </div>
         ) : null}
 
@@ -1143,19 +1294,19 @@ export function TierListBuilder({
         {!rankingMode ? (
           <div
             data-drop-zone="unranked"
-            className={`mt-2.5 min-h-[78px] rounded-2xl border border-dashed p-2.5 transition-colors ${
+            className={`mt-3 min-h-[88px] rounded-2xl border border-dashed p-3 transition-colors ${
               dropTarget === "unranked"
                 ? "border-violet-brand bg-violet-brand/10"
                 : "border-surface-border-strong bg-surface-soft"
             }`}
           >
-            <p className="mb-1.5 text-[0.6875rem] font-extrabold text-ink-secondary">
-              Unranked pool ({unranked.length}) · drag up or tap a movie
+            <p className="mb-2 text-[0.8125rem] font-extrabold text-ink-secondary">
+              Unranked ({unranked.length}) · tap a movie to place it
             </p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {unranked.length === 0 ? (
-                <span className="text-[0.75rem] font-semibold text-ink-muted">
-                  Add movies below to start ranking.
+                <span className="text-[0.8125rem] font-semibold text-ink-muted">
+                  Add movies below to start sorting.
                 </span>
               ) : (
                 unranked.map((item, idx) =>
@@ -1167,14 +1318,14 @@ export function TierListBuilder({
         ) : null}
 
         {/* Extra options (subtitle & public link) tucked neatly */}
-        <details className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
+        <details className="mt-3 rounded-2xl border border-surface-border bg-surface-soft">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3.5 py-2 text-[0.8125rem] font-extrabold text-ink-primary">
             <span>
               More options · {countTierMovies(tiers, unranked)} movies
             </span>
-            <span className="text-ink-muted">▾</span>
+            <span className="text-ink-muted" aria-hidden="true">▾</span>
           </summary>
-          <div className="space-y-2 border-t border-surface-border px-3 py-2.5">
+          <div className="space-y-3 border-t border-surface-border px-3.5 py-3">
             <input
               type="text"
               maxLength={120}
@@ -1185,9 +1336,9 @@ export function TierListBuilder({
               }}
               placeholder="Optional subtitle (e.g. Top watches of 2026)"
               aria-label="Subtitle"
-              className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary focus:border-violet-brand focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-semibold text-ink-primary focus:border-violet-brand focus:outline-none"
             />
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[0.875rem] font-bold text-ink-primary">
               <input
                 type="checkbox"
                 checked={isPublic}
@@ -1195,15 +1346,15 @@ export function TierListBuilder({
                   setIsPublic(e.target.checked);
                   markDirty();
                 }}
-                className="h-4 w-4 accent-violet-brand"
+                className="h-5 w-5 accent-violet-brand"
               />
               <span>Public share link</span>
             </label>
           </div>
         </details>
 
-        {/* Share & Export actions */}
-        <div className="mt-3.5 flex flex-col gap-2">
+        {/* Share & Export actions (1 main CTA + quieter secondary actions) */}
+        <div className="mt-4 flex flex-col gap-2">
           <Button
             type="button"
             variant="primary"
@@ -1211,7 +1362,7 @@ export function TierListBuilder({
             fullWidth
             onClick={() => setStoryOpen(true)}
           >
-            {rankingMode ? "Share Ranking Story Card" : "Share Tier List Story Card"}
+            {rankingMode ? "Share ranking story" : "Share tier list story"}
           </Button>
           <div className="grid grid-cols-2 gap-2">
             <Button
@@ -1220,7 +1371,7 @@ export function TierListBuilder({
               size="md"
               onClick={handleCopyShare}
             >
-              {copied ? "Copied!" : "Copy share link"}
+              {copied ? "Copied!" : "Copy link"}
             </Button>
             <Link
               href={`/t/${activeList.slug}`}
@@ -1229,15 +1380,36 @@ export function TierListBuilder({
               View public
             </Link>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            fullWidth
-            onClick={handleDeleteActive}
-          >
-            Delete this list
-          </Button>
+          {confirmDeleteList ? (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => setConfirmDeleteList(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                size="md"
+                onClick={handleDeleteActive}
+              >
+                Confirm delete
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              fullWidth
+              onClick={() => setConfirmDeleteList(true)}
+            >
+              Delete this list
+            </Button>
+          )}
         </div>
 
         {status ? (
@@ -1255,10 +1427,10 @@ export function TierListBuilder({
       {/* Add Movies Card */}
       <Card as="section" padding="md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+          <h2 className="text-[1.125rem] font-extrabold text-ink-primary">
             Add movies
           </h2>
-          <div className="flex gap-1" role="tablist" aria-label="TMDB movie list">
+          <div className="flex gap-1.5" role="tablist" aria-label="TMDB movie list">
             {(
               [
                 { id: "trending", label: "Trending" },
@@ -1274,7 +1446,7 @@ export function TierListBuilder({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTmdbList(tab.id)}
-                  className={`press-tactile min-h-8 rounded-full px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                  className={`press-tactile min-h-11 rounded-full px-3 text-[0.8125rem] font-extrabold cursor-pointer ${
                     active
                       ? "bg-ink-primary text-white"
                       : "bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
@@ -1288,13 +1460,13 @@ export function TierListBuilder({
         </div>
 
         {trending.length > 0 ? (
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
             {trending.map((m) => (
               <button
                 key={`tt-${m.tmdb_id}`}
                 type="button"
                 onClick={() => addMovie(m)}
-                className="press-tactile flex w-[64px] shrink-0 flex-col gap-0.5 text-left cursor-pointer"
+                className="press-tactile flex w-[76px] shrink-0 flex-col gap-1 text-left cursor-pointer"
               >
                 <div className="aspect-[2/3] w-full overflow-hidden rounded-lg bg-surface-soft">
                   {m.poster_path ? (
@@ -1307,7 +1479,7 @@ export function TierListBuilder({
                     />
                   ) : null}
                 </div>
-                <span className="truncate text-[0.625rem] font-bold text-ink-primary">
+                <span className="truncate text-[0.8125rem] font-bold text-ink-primary">
                   + {m.title}
                 </span>
               </button>
@@ -1323,32 +1495,33 @@ export function TierListBuilder({
             if (e.target.value.trim().length < 2) setResults([]);
           }}
           placeholder="Search TMDB movies..."
-          className="mt-2.5 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
+          aria-label="Search TMDB movies"
+          className="mt-3 min-h-12 w-full rounded-xl border border-surface-border-strong bg-white px-3.5 py-2 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
         />
         {searching ? (
-          <p className="mt-1 text-[0.75rem] text-ink-muted">Searching…</p>
+          <p className="mt-1.5 text-[0.8125rem] text-ink-muted">Searching…</p>
         ) : null}
         {results.length > 0 ? (
-          <ul className="mt-2 flex flex-col gap-1 rounded-xl border border-surface-border bg-surface-soft p-1.5">
+          <ul className="mt-2 flex flex-col gap-1.5 rounded-xl border border-surface-border bg-surface-soft p-2">
             {results.map((m) => (
               <li key={m.tmdb_id}>
                 <button
                   type="button"
                   onClick={() => addMovie(m)}
-                  className="flex min-h-10 w-full items-center gap-2 rounded-lg bg-white px-2 py-1 text-left hover:bg-[#eee8f9] cursor-pointer"
+                  className="flex min-h-12 w-full items-center gap-2.5 rounded-lg bg-white px-2.5 py-1.5 text-left hover:bg-[#eee8f9] cursor-pointer"
                 >
                   {m.poster_path ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`https://image.tmdb.org/t/p/w92${m.poster_path}`}
                       alt=""
-                      className="h-9 w-6 shrink-0 rounded object-cover"
+                      className="h-10 w-7 shrink-0 rounded object-cover"
                     />
                   ) : null}
-                  <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-bold text-ink-primary">
+                  <span className="min-w-0 flex-1 truncate text-[0.875rem] font-bold text-ink-primary">
                     {m.title} {m.year ? `(${m.year})` : ""}
                   </span>
-                  <span className="text-[0.6875rem] font-extrabold text-violet-deep">
+                  <span className="shrink-0 text-[0.8125rem] font-extrabold text-violet-deep">
                     + Add
                   </span>
                 </button>
@@ -1357,20 +1530,21 @@ export function TierListBuilder({
           </ul>
         ) : null}
 
-        <details className="mt-2.5 rounded-xl border border-surface-border bg-surface-soft">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
+        <details className="mt-3 rounded-xl border border-surface-border bg-surface-soft">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3.5 py-2 text-[0.8125rem] font-extrabold text-ink-primary">
             <span>+ Add custom movie / upload poster</span>
-            <span className="text-ink-muted">▾</span>
+            <span className="text-ink-muted" aria-hidden="true">▾</span>
           </summary>
-          <div className="border-t border-surface-border p-2.5">
-            <div className="grid grid-cols-[1fr_70px] gap-1.5">
+          <div className="border-t border-surface-border p-3">
+            <div className="grid grid-cols-[1fr_84px] gap-2">
               <input
                 type="text"
                 maxLength={100}
                 value={manualTitle}
                 onChange={(e) => setManualTitle(e.target.value)}
                 placeholder="Movie title"
-                className="rounded-lg border border-surface-border-strong bg-white px-2.5 py-1.5 text-[1rem] font-semibold text-ink-primary"
+                aria-label="Custom movie title"
+                className="min-h-11 rounded-lg border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-semibold text-ink-primary"
               />
               <input
                 type="text"
@@ -1381,15 +1555,16 @@ export function TierListBuilder({
                   setManualYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))
                 }
                 placeholder="Year"
-                className="rounded-lg border border-surface-border-strong bg-white px-2 py-1.5 text-[1rem] font-semibold text-ink-primary"
+                aria-label="Custom movie year"
+                className="min-h-11 rounded-lg border border-surface-border-strong bg-white px-2.5 py-2 text-[1rem] font-semibold text-ink-primary"
               />
             </div>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2.5 flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={uploading}
                 onClick={() => fileRef.current?.click()}
-                className="press-tactile min-h-9 rounded-full bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep shadow-xs cursor-pointer"
+                className="press-tactile min-h-11 rounded-full border border-surface-border-strong bg-white px-4 text-[0.8125rem] font-extrabold text-violet-deep cursor-pointer"
               >
                 {uploading ? "Uploading…" : "+ Poster image"}
               </button>
@@ -1409,7 +1584,7 @@ export function TierListBuilder({
                   setManualTitle("");
                   setManualYear("");
                 }}
-                className="press-tactile min-h-9 rounded-full bg-ink-primary px-3 text-[0.75rem] font-extrabold text-white cursor-pointer"
+                className="press-tactile min-h-11 rounded-full bg-ink-primary px-4 text-[0.8125rem] font-extrabold text-white cursor-pointer"
               >
                 Add title
               </button>
@@ -1417,6 +1592,266 @@ export function TierListBuilder({
           </div>
         </details>
       </Card>
+
+      {/* Bottom Sheet: Move / Remove Movie (Tier & Ranking modes) */}
+      <dialog
+        ref={itemSheetRef}
+        className="bottom-sheet"
+        aria-labelledby="move-movie-title"
+        onClose={() => setSelected(null)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setSelected(null);
+        }}
+      >
+        {selectedItem && selected ? (
+          <div className="p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                {(() => {
+                  const url = getPosterDisplayUrl(
+                    selectedItem.item.poster_path,
+                    selectedItem.item.custom_poster_url,
+                    "w185"
+                  );
+                  return url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={url}
+                      alt=""
+                      className="h-14 w-10 shrink-0 rounded-md object-cover"
+                    />
+                  ) : null;
+                })()}
+                <div className="min-w-0">
+                  <h2
+                    id="move-movie-title"
+                    className="truncate text-[1.125rem] font-extrabold text-ink-primary"
+                  >
+                    {selectedItem.item.title}
+                  </h2>
+                  {selectedItem.item.year ? (
+                    <p className="text-[0.8125rem] font-semibold text-ink-secondary">
+                      {selectedItem.item.year}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                aria-label="Close menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {!rankingMode ? (
+              <div className="mt-4">
+                <p className="mb-2 text-[0.8125rem] font-extrabold text-ink-secondary">
+                  Move to tier
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {tiers.map((row) => (
+                    <button
+                      key={`sheet-mv-${row.id}`}
+                      type="button"
+                      onClick={() => {
+                        moveItem(selected.itemId, selected.from, row.id, undefined, false);
+                      }}
+                      className="press-tactile min-h-12 rounded-xl px-3 text-[0.9375rem] font-extrabold text-ink-primary cursor-pointer"
+                      style={{ backgroundColor: row.color }}
+                    >
+                      {row.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      moveItem(selected.itemId, selected.from, "unranked", undefined, false);
+                    }}
+                    className="press-tactile min-h-12 rounded-xl border border-surface-border-strong bg-surface-soft px-3 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
+                  >
+                    Unranked
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4">
+                <p className="mb-2 text-[0.8125rem] font-extrabold text-ink-secondary">
+                  Position #{selectedItem.index + 1} of {selectedItem.total}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={selectedItem.index === 0}
+                    onClick={() => {
+                      moveItem(selected.itemId, selected.from, selected.from, 0, false);
+                    }}
+                    className="press-tactile min-h-11 rounded-xl border border-surface-border-strong bg-surface-soft px-3 text-[0.8125rem] font-extrabold text-ink-primary disabled:opacity-40 cursor-pointer"
+                  >
+                    Move to #1
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedItem.index === selectedItem.total - 1}
+                    onClick={() => {
+                      moveItem(
+                        selected.itemId,
+                        selected.from,
+                        selected.from,
+                        selectedItem.total - 1,
+                        false
+                      );
+                    }}
+                    className="press-tactile min-h-11 rounded-xl border border-surface-border-strong bg-surface-soft px-3 text-[0.8125rem] font-extrabold text-ink-primary disabled:opacity-40 cursor-pointer"
+                  >
+                    Move to last
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={selectedItem.index === 0}
+                onClick={() => nudgeItem(selected.itemId, selected.from, -1, true)}
+                className="press-tactile min-h-11 rounded-xl border border-surface-border-strong bg-white px-3 text-[0.8125rem] font-extrabold text-ink-primary disabled:opacity-40 cursor-pointer"
+              >
+                {rankingMode ? "↑ Move up" : "← Move left"}
+              </button>
+              <button
+                type="button"
+                disabled={selectedItem.index === selectedItem.total - 1}
+                onClick={() => nudgeItem(selected.itemId, selected.from, 1, true)}
+                className="press-tactile min-h-11 rounded-xl border border-surface-border-strong bg-white px-3 text-[0.8125rem] font-extrabold text-ink-primary disabled:opacity-40 cursor-pointer"
+              >
+                {rankingMode ? "↓ Move down" : "Move right →"}
+              </button>
+            </div>
+
+            <div className="mt-3">
+              <Button
+                type="button"
+                variant="danger"
+                size="md"
+                fullWidth
+                onClick={() => removeItemById(selected.itemId, selected.from)}
+              >
+                Remove from list
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+
+      {/* Bottom Sheet: Edit Tier (rename, color, reorder, delete) */}
+      <dialog
+        ref={tierSheetRef}
+        className="bottom-sheet"
+        aria-labelledby="edit-tier-title"
+        onClose={() => setEditingTierId(null)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setEditingTierId(null);
+        }}
+      >
+        {editingTier ? (
+          <div className="p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="edit-tier-title"
+                className="text-[1.125rem] font-extrabold text-ink-primary"
+              >
+                Edit tier
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingTierId(null)}
+                aria-label="Close tier editor"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface-soft text-[1.125rem] font-bold text-ink-primary cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            <label className="mt-4 block text-[0.8125rem] font-extrabold text-ink-secondary">
+              Tier name
+              <input
+                type="text"
+                maxLength={10}
+                value={editingTier.label}
+                onChange={(e) => renameTier(editingTier.id, e.target.value)}
+                className="mt-1.5 min-h-12 w-full rounded-xl border border-surface-border-strong bg-white px-3.5 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
+              />
+            </label>
+
+            <div className="mt-4">
+              <p className="mb-2 text-[0.8125rem] font-extrabold text-ink-secondary">
+                Tier color
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {TIER_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Set tier color ${c}`}
+                    aria-pressed={editingTier.color === c}
+                    onClick={() => recolorTier(editingTier.id, c)}
+                    className={`h-11 w-11 rounded-full cursor-pointer ${
+                      editingTier.color === c
+                        ? "ring-3 ring-ink-primary ring-offset-2"
+                        : "border border-black/15"
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={editingTierIdx <= 0}
+                onClick={() => moveTierRow(editingTierIdx, -1)}
+              >
+                ↑ Move row up
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={editingTierIdx >= tiers.length - 1}
+                onClick={() => moveTierRow(editingTierIdx, 1)}
+              >
+                ↓ Move row down
+              </Button>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="danger"
+                size="md"
+                disabled={tiers.length <= 1}
+                onClick={() => deleteTierRow(editingTier.id)}
+              >
+                Delete tier
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => setEditingTierId(null)}
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
 
       <TierStoryCardModal
         open={storyOpen}
