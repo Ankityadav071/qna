@@ -180,19 +180,23 @@ export async function renderMovieBattleBlob({
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable.");
 
-  // Backdrop gradient
-  const grad = ctx.createLinearGradient(0, 0, 140, height);
-  grad.addColorStop(0, theme.stops[0]);
-  grad.addColorStop(0.56, theme.stops[1]);
-  grad.addColorStop(1, theme.stops[2]);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  // Backdrop gradient (or true transparent PNG sticker background)
+  if (theme.isTransparent) {
+    ctx.clearRect(0, 0, width, height);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 140, height);
+    grad.addColorStop(0, theme.stops[0]);
+    grad.addColorStop(0.56, theme.stops[1]);
+    grad.addColorStop(1, theme.stops[2]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
 
-  const glow = ctx.createRadialGradient(200, 180, 30, 200, 180, 560);
-  glow.addColorStop(0, "rgba(255,255,255,0.18)");
-  glow.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
+    const glow = ctx.createRadialGradient(200, 180, 30, 200, 180, 560);
+    glow.addColorStop(0, "rgba(255,255,255,0.18)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   if (theme.sparkleColor || layout === "winner") {
     drawSparkles(ctx, width, height, theme.sparkleColor);

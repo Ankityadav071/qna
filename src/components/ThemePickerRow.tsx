@@ -64,8 +64,12 @@ export function ThemePickerRow({
               }`}
             >
               <span
-                className={`rounded-full border border-white/80 shadow-xs ${
+                className={`rounded-full shadow-xs ${
                   compact ? "h-3 w-3" : "h-3.5 w-3.5"
+                } ${
+                  item.isTransparent
+                    ? "border border-ink-primary/40"
+                    : "border border-white/80"
                 }`}
                 style={{ background: item.previewCss }}
                 aria-hidden="true"

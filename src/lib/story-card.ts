@@ -12,7 +12,8 @@ export type StoryThemeId =
   | "sakura"
   | "lava"
   | "cyber"
-  | "graphite";
+  | "graphite"
+  | "transparent";
 
 export interface StoryTheme {
   id: StoryThemeId;
@@ -26,6 +27,7 @@ export interface StoryTheme {
   replyInk: string;
   replyLabelColor: string;
   isDark: boolean;
+  isTransparent?: boolean;
   accentPillBg?: string;
   sparkleColor?: string;
   previewCss: string;
@@ -204,6 +206,22 @@ export const STORY_THEMES: readonly StoryTheme[] = [
     isDark: true,
     previewCss: "linear-gradient(135deg, #09090B 0%, #27272A 56%, #52525B 100%)",
   },
+  {
+    id: "transparent",
+    label: "Transparent",
+    stops: ["transparent", "transparent", "transparent"],
+    badgeColor: "#6D28D9",
+    footerInk: "rgba(24, 17, 38, 0.88)",
+    guideBg: "rgba(255, 255, 255, 0.76)",
+    guideBorder: "rgba(24, 17, 38, 0.62)",
+    replyBg: "#181126",
+    replyInk: "#FFFFFF",
+    replyLabelColor: "#FFB443",
+    isDark: false,
+    isTransparent: true,
+    previewCss:
+      "repeating-conic-gradient(#d9d0e8 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px",
+  },
 ] as const;
 
 export function getStoryTheme(themeId: StoryThemeId): StoryTheme {
@@ -349,6 +367,8 @@ function drawCanvasBackdrop(
       ctx.fillStyle = `rgba(12, 10, 22, ${dim})`;
       ctx.fillRect(0, 0, width, height);
     }
+  } else if (theme.isTransparent) {
+    ctx.clearRect(0, 0, width, height);
   } else {
     const grad = ctx.createLinearGradient(0, 0, 140, height);
     grad.addColorStop(0, theme.stops[0]);

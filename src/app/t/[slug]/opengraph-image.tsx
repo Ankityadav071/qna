@@ -95,7 +95,9 @@ export default async function Image({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          background: theme.previewCss,
+          background: theme.isTransparent
+            ? "linear-gradient(155deg, #7C3AED 0%, #FF5E7E 55%, #FFB443 100%)"
+            : theme.previewCss,
           padding: 44,
           fontFamily: "sans-serif",
         }}

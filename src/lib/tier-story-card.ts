@@ -97,13 +97,17 @@ export async function renderTierListBlob({
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable.");
 
-  // Full vibrant theme gradient backdrop
-  const grad = ctx.createLinearGradient(0, 0, 140, height);
-  grad.addColorStop(0, theme.stops[0]);
-  grad.addColorStop(0.55, theme.stops[1]);
-  grad.addColorStop(1, theme.stops[2]);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  // Full vibrant theme gradient backdrop (or true transparent PNG sticker)
+  if (theme.isTransparent) {
+    ctx.clearRect(0, 0, width, height);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 140, height);
+    grad.addColorStop(0, theme.stops[0]);
+    grad.addColorStop(0.55, theme.stops[1]);
+    grad.addColorStop(1, theme.stops[2]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   if (theme.sparkleColor) {
     ctx.fillStyle = theme.sparkleColor;
@@ -135,16 +139,21 @@ export async function renderTierListBlob({
     145
   );
 
-  // Title header
+  // Title header (with frosted pill on Transparent theme so text stays readable over any photo)
+  if (theme.isTransparent) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    drawRoundedRect(ctx, 96, 198, width - 192, 134, 34);
+    ctx.fill();
+  }
   ctx.fillStyle = isDark ? "#FFFFFF" : "#181126";
   ctx.font = "800 50px 'Plus Jakarta Sans', system-ui, sans-serif";
-  ctx.fillText(truncateText(ctx, title, width - 120), width / 2, 246);
+  ctx.fillText(truncateText(ctx, title, width - 140), width / 2, 246);
 
   ctx.fillStyle = theme.footerInk;
   ctx.font = "700 28px 'Plus Jakarta Sans', system-ui, sans-serif";
   ctx.fillText(
     subtitle && subtitle.trim()
-      ? truncateText(ctx, subtitle.trim(), width - 140)
+      ? truncateText(ctx, subtitle.trim(), width - 160)
       : `Ranked by @${username}`,
     width / 2,
     302

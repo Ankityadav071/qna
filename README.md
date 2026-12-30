@@ -52,6 +52,7 @@ Mobile-first anonymous Q&A web app built with **Next.js 16**, **Tailwind CSS v4*
    9. `supabase/migrations/0009_question_cards_inbox_group.sql`
    10. `supabase/migrations/0010_add_story_themes.sql`
    11. `supabase/migrations/0011_perf_indexes_and_grants.sql`
+   12. `supabase/migrations/0012_add_transparent_theme.sql`
 3. Run:
 
 ```bash
