@@ -397,7 +397,13 @@ p, li {
 }
 
 /* Native modal dialog backdrop — no backdrop-filter blur to prevent mobile GPU stalls */
+dialog:not([open]) {
+  display: none;
+}
+
 dialog:modal {
+  position: fixed;
+  inset: 0;
   overscroll-behavior: contain;
   margin: auto;
   padding: 0;
@@ -405,6 +411,7 @@ dialog:modal {
   background: transparent;
   width: min(calc(100% - 2rem), 368px);
   max-width: 100%;
+  max-height: calc(100dvh - 2rem);
 }
 
 dialog::backdrop {
@@ -412,3 +419,25 @@ dialog::backdrop {
   overscroll-behavior: contain;
   background-color: rgb(24 17 38 / 0.58);
 }
+
+dialog.bottom-sheet:modal {
+  margin: auto auto 0 auto;
+  width: min(100%, 420px);
+  max-width: 100%;
+  max-height: 88dvh;
+  overflow-y: auto;
+  border-radius: 24px 24px 0 0;
+  background-color: var(--surface-card);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-shadow: 0 -10px 32px -8px rgb(24 17 38 / 0.28);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+

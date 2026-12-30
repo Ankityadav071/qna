@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { LinkPendingLabel } from "@/components/LinkPendingLabel";
 import {
   MovieStoryCardModal,
   type MovieStoryGameData,
@@ -110,6 +112,7 @@ export function MyLinkCard({
   liveGames,
   liveTierLists,
 }: MyLinkCardProps) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
@@ -237,6 +240,7 @@ export function MyLinkCard({
         shareUrl: qUrl,
         heading: "Question is Live!",
       });
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -270,6 +274,7 @@ export function MyLinkCard({
           prompt_image_url: q.prompt_image_url,
         })
         .eq("id", userId);
+      router.refresh();
     }
   }
 
@@ -293,7 +298,9 @@ export function MyLinkCard({
         )
       );
       setError("Could not update question status.");
+      return;
     }
+    router.refresh();
   }
 
   async function handleDeleteQuestion(q: OwnedQuestion) {
@@ -302,7 +309,13 @@ export function MyLinkCard({
     if (justPosted?.id === q.id) setJustPosted(null);
     setStatus("Question removed. Old inbox replies stay saved.");
     const supabase = createClient();
-    await supabase.from("questions").delete().eq("id", q.id);
+    const { error: delErr } = await supabase.from("questions").delete().eq("id", q.id);
+    if (delErr) {
+      setError("Could not remove question right now.");
+      router.refresh();
+      return;
+    }
+    router.refresh();
   }
 
   async function handleSaveQuestionEdit(q: OwnedQuestion) {
@@ -342,6 +355,7 @@ export function MyLinkCard({
       setEditingQId(null);
       setEditQText("");
       setStatus("Question updated!");
+      router.refresh();
     } finally {
       setSavingEditQ(false);
     }
@@ -403,6 +417,7 @@ export function MyLinkCard({
         <form onSubmit={handleAddQuestion} className="mt-3 flex flex-col gap-3" noValidate>
           <div className="relative">
             <textarea
+              id="my-question-input"
               key={`qinput-${swapTick}`}
               rows={2}
               maxLength={140}
@@ -433,7 +448,7 @@ export function MyLinkCard({
                   Shuffle by mood
                 </p>
                 <div
-                  className="flex flex-wrap gap-1.5"
+                  className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 snap-x"
                   role="group"
                   aria-label="Shuffle by mood"
                 >
@@ -442,7 +457,7 @@ export function MyLinkCard({
                       key={mood.id}
                       type="button"
                       onClick={() => handleShuffle(mood.id)}
-                      className={`press-tactile inline-flex min-h-8 items-center rounded-full border px-2.5 text-[0.75rem] font-extrabold cursor-pointer ${
+                      className={`press-tactile inline-flex min-h-10 shrink-0 snap-start items-center rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
                         activeMood === mood.id
                           ? "border-violet-brand bg-violet-brand text-white"
                           : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
@@ -556,9 +571,9 @@ export function MyLinkCard({
               </button>
               <Link
                 href={`/${username}?q=${justPosted.slug}`}
-                className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white"
               >
-                View page
+                <LinkPendingLabel>View page</LinkPendingLabel>
               </Link>
             </div>
           </div>
@@ -583,9 +598,24 @@ export function MyLinkCard({
         </p>
 
         {questions.length === 0 ? (
-          <p className="mt-3 text-[0.875rem] text-ink-secondary">
-            Post your first question above to get started.
-          </p>
+          <div className="mt-3 rounded-2xl border border-dashed border-surface-border-strong bg-surface-soft p-4 text-center">
+            <p className="text-[0.9375rem] font-extrabold text-ink-primary">
+              No live questions yet
+            </p>
+            <p className="mt-1 text-[0.8125rem] text-ink-secondary">
+              Write or shuffle a prompt above to share your first anonymous Q&amp;A link.
+            </p>
+            <div className="mt-3">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => document.getElementById("my-question-input")?.focus()}
+              >
+                Write a question
+              </Button>
+            </div>
+          </div>
         ) : (
           <ul className="mt-3 flex flex-col gap-2.5">
             {questions.map((q) => {
@@ -692,9 +722,9 @@ export function MyLinkCard({
                         </button>
                         <Link
                           href={`/${username}?q=${q.slug}`}
-                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                          className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                         >
-                          View page
+                          <LinkPendingLabel>View page</LinkPendingLabel>
                         </Link>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -924,9 +954,9 @@ export function MyLinkCard({
                         </button>
                         <Link
                           href={`/g/${g.slug}`}
-                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                          className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                         >
-                          Open poll
+                          <LinkPendingLabel>Open poll</LinkPendingLabel>
                         </Link>
                       </div>
                     </div>
@@ -946,9 +976,9 @@ export function MyLinkCard({
             </h2>
             <Link
               href="/tiers"
-              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2"
+              className="text-[0.8125rem] font-extrabold text-violet-deep underline underline-offset-2"
             >
-              Edit →
+              <LinkPendingLabel>Edit →</LinkPendingLabel>
             </Link>
           </div>
           <ul className="mt-2.5 flex flex-col gap-2">
@@ -967,15 +997,15 @@ export function MyLinkCard({
                     className="flex w-full items-start justify-between gap-2 text-left cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-[0.6875rem] font-extrabold text-violet-deep">
-                        {t.is_ranking ? "🏅 Ranking List" : "🏆 Tier List"} ·{" "}
+                      <p className="text-[0.8125rem] font-extrabold text-violet-deep">
+                        {t.is_ranking ? "Ranking List" : "Tier List"} ·{" "}
                         {t.movie_count} movies
                       </p>
                       <p className="truncate text-[0.9375rem] font-extrabold text-ink-primary">
                         {t.title}
                       </p>
                     </div>
-                    <span className="mt-1 shrink-0 text-[0.75rem] font-bold text-ink-muted">
+                    <span className="mt-1 shrink-0 text-[0.8125rem] font-bold text-ink-muted">
                       {isOpen ? "▴" : "▾"}
                     </span>
                   </button>
@@ -991,21 +1021,21 @@ export function MyLinkCard({
                             "Share link copied!"
                           )
                         }
-                        className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        className="press-tactile min-h-11 rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white cursor-pointer"
                       >
-                        {copiedKey === t.id ? "Copied!" : "Copy link"}
+                        {copiedKey === t.id ? "Copied!" : "Copy"}
                       </button>
                       <Link
                         href={`/t/${t.slug}`}
-                        className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                        className="inline-flex min-h-11 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary"
                       >
-                        View public
+                        <LinkPendingLabel>View</LinkPendingLabel>
                       </Link>
                       <Link
                         href="/tiers"
-                        className="inline-flex min-h-9 items-center justify-center rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white"
+                        className="inline-flex min-h-11 items-center justify-center rounded-full bg-violet-brand px-2 text-[0.8125rem] font-extrabold text-white"
                       >
-                        Open editor
+                        <LinkPendingLabel>Edit</LinkPendingLabel>
                       </Link>
                     </div>
                   ) : null}

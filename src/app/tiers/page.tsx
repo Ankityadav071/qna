@@ -5,6 +5,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
+import { QueryErrorCard } from "@/components/QueryErrorCard";
 import { TierListBuilder } from "@/components/TierListBuilder";
 import { BRAND_NAME } from "@/lib/brand";
 import type { StoryThemeId } from "@/lib/story-card";
@@ -25,26 +26,59 @@ async function TiersLoader() {
     redirect("/signup?mode=login");
   }
 
-  const [{ data: profile }, { count: unreadCount }, { data: rows }] =
-    await Promise.all([
-      supabase.from("users").select("username").eq("id", userId).maybeSingle(),
-      supabase
-        .from("messages")
-        .select("id", { count: "exact", head: true })
-        .eq("hidden", false)
-        .eq("read", false),
-      supabase
-        .from("tier_lists")
-        .select(
-          "id, slug, title, subtitle, is_public, theme, tiers, unranked, updated_at, created_at"
-        )
-        .eq("user_id", userId)
-        .order("updated_at", { ascending: false })
-        .limit(20),
-    ]);
+  const [
+    { data: profile, error: profileErr },
+    { count: unreadCount, error: unreadErr },
+    { data: rows, error: rowsErr },
+  ] = await Promise.all([
+    supabase.from("users").select("username").eq("id", userId).maybeSingle(),
+    supabase
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("hidden", false)
+      .eq("read", false),
+    supabase
+      .from("tier_lists")
+      .select(
+        "id, slug, title, subtitle, is_public, theme, tiers, unranked, updated_at, created_at"
+      )
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(20),
+  ]);
+
+  if (profileErr) {
+    console.error("[tiers] failed to load user profile:", profileErr.code, profileErr.message);
+    return (
+      <>
+        <AppTabs active="tiers" />
+        <QueryErrorCard
+          title="Couldn’t load your tier lists"
+          message="We couldn’t verify your account right now. Please try again."
+        />
+      </>
+    );
+  }
+
+  if (unreadErr) {
+    console.error("[tiers] failed to load unread count:", unreadErr.code, unreadErr.message);
+  }
 
   if (!profile) {
     redirect("/signup?mode=login");
+  }
+
+  if (rowsErr) {
+    console.error("[tiers] failed to load tier_lists:", rowsErr.code, rowsErr.message);
+    return (
+      <>
+        <AppTabs active="tiers" unreadCount={unreadCount ?? 0} />
+        <QueryErrorCard
+          title="Couldn’t load your tier lists"
+          message="Your saved tier lists couldn’t be loaded right now. Please retry."
+        />
+      </>
+    );
   }
 
   const lists: OwnedTierList[] = (rows || []).map((r) => ({
@@ -82,10 +116,10 @@ export default function TiersPage() {
           fallback={
             <>
               <AppTabs active="tiers" />
-              <Card padding="lg" className="text-center">
-                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading tier lists…
-                </p>
+              <Card padding="lg" className="flex flex-col gap-3">
+                <div className="h-11 w-full rounded-full bg-surface-soft" />
+                <div className="h-24 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-24 w-full rounded-2xl bg-surface-soft" />
               </Card>
             </>
           }

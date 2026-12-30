@@ -13,9 +13,9 @@ import {
   renderMovieBattleBlob,
   type MovieStoryLayout,
 } from "@/lib/movie-story-card";
+import { ThemePickerRow } from "@/components/ThemePickerRow";
 import {
   getStoryTheme,
-  STORY_THEMES,
   type StoryThemeId,
 } from "@/lib/story-card";
 
@@ -86,7 +86,7 @@ export function MovieStoryCardModal({
   const setLayout = (next: MovieStoryLayout) => setLayoutOverride(next);
 
   const activeTheme = getStoryTheme(theme);
-  const isDarkTheme = activeTheme.id === "midnight" || activeTheme.id === "newyear";
+  const isDarkTheme = activeTheme.isDark;
   const category = getGameCategory(game.category);
   const isBattle = game.mode === "battle";
   const displayOptions = game.options.slice(0, 12);
@@ -238,12 +238,14 @@ export function MovieStoryCardModal({
 
           {/* Instant HTML/CSS preview */}
           <div
-            className="mx-auto mt-2.5 flex aspect-[9/16] w-[214px] flex-col items-center justify-between rounded-[20px] px-2.5 py-3 shadow-[var(--shadow-note)] border border-surface-border"
+            className={`mx-auto mt-2.5 flex aspect-[9/16] w-[224px] flex-col items-center rounded-[20px] px-3 shadow-[var(--shadow-note)] border border-surface-border ${
+              layout === "list" ? "justify-center gap-3 py-4" : "justify-between py-3"
+            }`}
             style={{ background: activeTheme.previewCss }}
             aria-label="Preview of movie game story card"
           >
             <span
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.5rem] font-extrabold text-ink-primary shadow-sm"
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[0.5625rem] font-extrabold text-ink-primary shadow-sm"
               style={{
                 backgroundColor: layout === "winner" ? "#F5C451" : "#FFFFFF",
               }}
@@ -252,23 +254,45 @@ export function MovieStoryCardModal({
                 ? `${BRAND_NAME} · Winner`
                 : isBattle
                 ? `${BRAND_NAME} · Battle R${game.current_round || 1}`
+                : layout === "list" && category.label === "Movie Night"
+                ? `${BRAND_NAME} · Movie Vote`
                 : `${BRAND_NAME} · ${category.label}`}
             </span>
 
-            <div className="flex w-full flex-1 flex-col rounded-2xl bg-white p-2 my-2 shadow-sm overflow-hidden">
+            <div
+              className={`flex w-full flex-col rounded-2xl bg-white shadow-sm overflow-hidden ${
+                layout === "list" ? "p-2.5" : "my-2 flex-1 p-2"
+              }`}
+            >
               <p
-                className="text-[0.4375rem] font-extrabold"
+                className={
+                  layout === "list"
+                    ? "text-[0.5rem] font-extrabold"
+                    : "text-[0.4375rem] font-extrabold"
+                }
                 style={{ color: activeTheme.badgeColor }}
               >
                 {layout === "winner"
                   ? `@${username} · Final Winner`
                   : `@${username} asks`}
               </p>
-              <p className="line-clamp-2 text-[0.5625rem] leading-[1.2] font-extrabold text-ink-primary">
+              <p
+                className={`line-clamp-2 font-extrabold text-ink-primary ${
+                  layout === "list"
+                    ? "mt-0.5 text-[0.6875rem] leading-[1.2]"
+                    : "text-[0.5625rem] leading-[1.2]"
+                }`}
+              >
                 {game.title}
               </p>
 
-              <div className="mt-1.5 flex-1 min-h-0 flex flex-col justify-center">
+              <div
+                className={
+                  layout === "list"
+                    ? "mt-2 flex flex-col"
+                    : "mt-1.5 flex-1 min-h-0 flex flex-col justify-center"
+                }
+              >
                 {layout === "winner" && winnerOption ? (
                   <div className="flex flex-col items-center gap-1">
                     <div className="relative aspect-[2/3] w-[96px] overflow-hidden rounded-xl ring-2 ring-amber-brand bg-surface-soft">
@@ -485,7 +509,7 @@ export function MovieStoryCardModal({
                     </span>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1.5">
                     {displayOptions.slice(0, 6).map((opt, i) => {
                       const posterUrl = getPosterDisplayUrl(
                         opt.poster_path,
@@ -500,7 +524,7 @@ export function MovieStoryCardModal({
                       return (
                         <div
                           key={opt.id}
-                          className={`flex items-center gap-1 rounded-md bg-surface-soft p-0.5 text-left ${
+                          className={`flex items-center gap-2 rounded-lg bg-surface-soft p-1 text-left ${
                             isOut ? "opacity-50" : ""
                           }`}
                         >
@@ -509,26 +533,33 @@ export function MovieStoryCardModal({
                             <img
                               src={posterUrl}
                               alt=""
-                              className="h-5 w-3.5 shrink-0 rounded-sm object-cover"
+                              className="h-8 w-5.5 shrink-0 rounded object-cover"
                             />
                           ) : (
                             <span
-                              className="inline-flex h-5 w-3.5 shrink-0 items-center justify-center rounded-sm text-[0.375rem] font-extrabold text-white"
+                              className="inline-flex h-8 w-5.5 shrink-0 items-center justify-center rounded text-[0.5rem] font-extrabold text-white"
                               style={{ backgroundColor: activeTheme.badgeColor }}
                             >
                               {i + 1}
                             </span>
                           )}
-                          <span className="min-w-0 flex-1 truncate text-[0.4375rem] font-bold text-ink-primary">
-                            {opt.title}
-                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[0.5625rem] leading-[1.2] font-extrabold text-ink-primary">
+                              {opt.title}
+                            </p>
+                            {opt.year ? (
+                              <p className="text-[0.4375rem] font-semibold text-ink-muted">
+                                {opt.year}
+                              </p>
+                            ) : null}
+                          </div>
                           {isOut ? (
-                            <span className="shrink-0 pr-0.5 text-[0.375rem] font-extrabold text-danger">
+                            <span className="shrink-0 pr-0.5 text-[0.4375rem] font-extrabold text-danger">
                               OUT
                             </span>
                           ) : showVotes ? (
                             <span
-                              className="shrink-0 pr-0.5 text-[0.375rem] font-extrabold"
+                              className="shrink-0 pr-0.5 text-[0.5rem] font-extrabold"
                               style={{ color: activeTheme.badgeColor }}
                             >
                               {pct}%
@@ -542,9 +573,13 @@ export function MovieStoryCardModal({
               </div>
             </div>
 
-            <div className="w-full space-y-1 text-center">
+            <div className="w-full space-y-1.5 text-center">
               <div
-                className="mx-auto w-[88%] rounded-full border border-dashed px-2 py-0.5 text-[0.4375rem] font-extrabold"
+                className={`mx-auto w-[88%] rounded-full border border-dashed font-extrabold ${
+                  layout === "list"
+                    ? "px-2.5 py-1.5 text-[0.5rem]"
+                    : "px-2 py-0.5 text-[0.4375rem]"
+                }`}
                 style={{
                   backgroundColor: activeTheme.guideBg,
                   borderColor: activeTheme.guideBorder,
@@ -557,6 +592,8 @@ export function MovieStoryCardModal({
                   ? `Round ${game.current_round || 1} link sticker`
                   : showVotes
                   ? `Live · ${totalVotes} votes`
+                  : layout === "list"
+                  ? "Paste your vote Link sticker here"
                   : "Vote Link sticker here"}
               </div>
               <p
@@ -614,39 +651,17 @@ export function MovieStoryCardModal({
             </label>
           ) : null}
 
-          {/* Theme pills */}
-          <div
-            className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5"
-            role="radiogroup"
-            aria-label="Story card theme"
-          >
-            {STORY_THEMES.map((item) => {
-              const selected = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => {
-                    setTheme(item.id);
-                    setFeedback("");
-                  }}
-                  className={`press-tactile inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-[0.6875rem] font-bold cursor-pointer ${
-                    selected
-                      ? "border-ink-primary bg-ink-primary text-white"
-                      : "border-surface-border-strong bg-surface-soft text-ink-primary"
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/70"
-                    style={{ background: item.previewCss }}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          {/* Theme rail */}
+          <div className="mt-2.5">
+            <ThemePickerRow
+              compact
+              value={theme}
+              ariaLabel="Story card theme"
+              onChange={(next) => {
+                setTheme(next);
+                setFeedback("");
+              }}
+            />
           </div>
 
           <div className="mt-3.5 flex flex-col gap-2">
@@ -675,7 +690,7 @@ export function MovieStoryCardModal({
             {game ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 size="md"
                 fullWidth
                 onClick={async () => {

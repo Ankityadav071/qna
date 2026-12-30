@@ -178,7 +178,7 @@ export function SetupCard({
 
       {/* Quick mood chips for effortless one-tap random questions */}
       <div
-        className="mt-3 flex flex-wrap gap-1.5"
+        className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5 snap-x"
         role="group"
         aria-label="Shuffle question by mood"
       >
@@ -190,7 +190,7 @@ export function SetupCard({
               type="button"
               onClick={() => handleRandomize(mood.id)}
               disabled={saving}
-              className={`press-tactile inline-flex min-h-9 items-center rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
+              className={`press-tactile inline-flex min-h-10 shrink-0 snap-start items-center rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
                 selected
                   ? "border-violet-brand bg-violet-brand text-white"
                   : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"

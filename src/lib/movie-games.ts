@@ -1,6 +1,10 @@
 export const MIN_MOVIE_OPTIONS = 2;
 export const MAX_MOVIE_OPTIONS = 12;
 
+/** Disambiguates movie_games -> movie_game_options because winner_option_id adds a second FK. */
+export const MOVIE_GAME_OPTIONS_EMBED =
+  "movie_game_options!movie_game_options_game_id_fkey(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)";
+
 export type GameCategoryId =
   | "movie_night"
   | "battle"
@@ -79,6 +83,11 @@ export const MOVIE_QUESTION_IDEAS: readonly string[] = [
   "Which ending broke you the most?",
   "Which movie should be VOTED OUT first?",
   "Best movie of 2026 — only one survives!",
+  "Most rewatchable movie with friends?",
+  "Best villain performance of all time?",
+  "Which sequel actually beat the original?",
+  "Best cozy rainy-day movie?",
+  "Which movie deserves a 10/10 rating?",
 ] as const;
 
 export interface RoundHistoryEntry {

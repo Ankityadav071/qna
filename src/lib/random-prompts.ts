@@ -1,4 +1,11 @@
-export type PromptMood = "funny" | "honest" | "movies" | "music" | "vibe";
+export type PromptMood =
+  | "funny"
+  | "honest"
+  | "movies"
+  | "music"
+  | "vibe"
+  | "friends"
+  | "spicy";
 
 export interface PromptMoodOption {
   id: PromptMood;
@@ -15,6 +22,7 @@ export const PROMPT_MOODS: readonly PromptMoodOption[] = [
       "What’s one thing I should definitely keep doing?",
       "What’s the best advice someone gave you this year?",
       "What’s an unpopular opinion you genuinely stand by?",
+      "One green flag you think I don’t notice about myself?",
     ],
   },
   {
@@ -25,6 +33,7 @@ export const PROMPT_MOODS: readonly PromptMoodOption[] = [
       "Be honest — what’s my most chaotic habit?",
       "Send me a plot twist nobody saw coming.",
       "What’s a comfort food you never get tired of?",
+      "Describe my texting style in 3 words.",
     ],
   },
   {
@@ -35,6 +44,7 @@ export const PROMPT_MOODS: readonly PromptMoodOption[] = [
       "Tell me a movie, show, or book I need to check out.",
       "Which movie ending still lives in your head?",
       "Give me a 10/10 weekend movie pick.",
+      "What’s the most overrated movie everyone praises?",
     ],
   },
   {
@@ -45,6 +55,7 @@ export const PROMPT_MOODS: readonly PromptMoodOption[] = [
       "Drop a late-night drive song I need to hear.",
       "Which song instantly fixes your mood?",
       "Who’s your most underrated artist right now?",
+      "Give me one song for my 2027 playlist.",
     ],
   },
   {
@@ -55,6 +66,27 @@ export const PROMPT_MOODS: readonly PromptMoodOption[] = [
       "What’s a small habit that quietly improved your life?",
       "If you could drop everything for a weekend trip, where are we going?",
       "What’s something you’re secretly really excited about right now?",
+      "What energy do I give off — sunset, midnight, or ocean?",
+    ],
+  },
+  {
+    id: "friends",
+    label: "Friends",
+    prompts: [
+      "What’s your favorite memory we made together?",
+      "If we were in a movie, what roles would we play?",
+      "One hangout spot we need to go back to ASAP?",
+      "What inside joke still makes you laugh?",
+    ],
+  },
+  {
+    id: "spicy",
+    label: "Hot Take",
+    prompts: [
+      "Drop your spiciest unpopular opinion — no judgment.",
+      "What’s a trend you secretly hope disappears?",
+      "Be brutally honest: red flag or green flag?",
+      "Tell me a confession you’ve never posted publicly.",
     ],
   },
 ] as const;

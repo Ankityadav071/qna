@@ -2,8 +2,8 @@ export const BRAND_NAME = "QNA";
 
 export const DEFAULT_SITE_URL = "https://qna-rho-azure.vercel.app";
 
-/** Replace with your real complaints & support email before public launch. */
-export const CONTACT_EMAIL = "safety@example.com";
+/** Support & safety complaints email. */
+export const CONTACT_EMAIL = "ws1190780@gmail.com";
 
 export const DEFAULT_PROMPT = "Send me something honest, funny, or random.";
 

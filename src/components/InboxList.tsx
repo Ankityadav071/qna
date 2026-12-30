@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -13,6 +14,7 @@ import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
   formatCountdown,
   getPosterDisplayUrl,
+  MOVIE_GAME_OPTIONS_EMBED,
   type GameCategoryId,
   type RoundHistoryEntry,
 } from "@/lib/movie-games";
@@ -113,6 +115,7 @@ export function InboxList({
   allQuestions = [],
   initialPolls = [],
 }: InboxListProps) {
+  const router = useRouter();
   const origin = useSyncExternalStore(
     emptySubscribe,
     getClientOrigin,
@@ -246,7 +249,10 @@ export function InboxList({
     setStatusNote("");
     try {
       const supabase = createClient();
-      const [{ data: msgs, error: mErr }, { data: gamesData }] = await Promise.all([
+      const [
+        { data: msgs, error: mErr },
+        { data: gamesData, error: gErr },
+      ] = await Promise.all([
         supabase
           .from("messages")
           .select("id, text, read, created_at, question_id, question_text")
@@ -256,15 +262,21 @@ export function InboxList({
         supabase
           .from("movie_games")
           .select(
-            "id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
+            `id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, ${MOVIE_GAME_OPTIONS_EMBED}`
           )
           .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(30),
       ]);
 
-      if (mErr) {
-        setErrorNote("Could not refresh your inbox right now.");
+      if (mErr || gErr) {
+        if (mErr) console.error("[inbox] refresh messages error:", mErr.code, mErr.message);
+        if (gErr) console.error("[inbox] refresh movie_games error:", gErr.code, gErr.message);
+        setErrorNote(
+          mErr
+            ? "Could not refresh your inbox right now."
+            : "Could not refresh your polls right now."
+        );
         return;
       }
       setMessages(msgs || []);
@@ -292,6 +304,7 @@ export function InboxList({
         );
       }
       setStatusNote("Refreshed!");
+      router.refresh();
     } finally {
       setRefreshing(false);
     }
@@ -319,7 +332,9 @@ export function InboxList({
       );
       setStatusNote("");
       setErrorNote("Could not update message status.");
+      return;
     }
+    router.refresh();
   }
 
   function handleReplyAsStory(message: InboxMessage) {
@@ -338,6 +353,7 @@ export function InboxList({
       );
       const supabase = createClient();
       await supabase.from("messages").update({ read: true }).eq("id", targetId);
+      router.refresh();
     }
   }
 
@@ -395,6 +411,7 @@ export function InboxList({
       }
 
       closeDialog();
+      router.refresh();
     } finally {
       setBusyId(null);
     }

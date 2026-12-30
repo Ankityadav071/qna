@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PromptBadge } from "@/components/PromptBadge";
+import { ThemePickerRow } from "@/components/ThemePickerRow";
 import { BRAND_NAME } from "@/lib/brand";
 import {
   getStoryTheme,
   renderStoryCardBlob,
-  STORY_THEMES,
   type StoryThemeId,
 } from "@/lib/story-card";
 
@@ -94,7 +94,7 @@ export function StoryCardModal({
   }, [customBgUrl]);
 
   const activeTheme = getStoryTheme(theme);
-  const isDarkTheme = activeTheme.id === "midnight" || activeTheme.id === "newyear";
+  const isDarkTheme = activeTheme.isDark;
   const activeReply = kind === "reply" && includeReplyBox ? replyText.trim() : "";
   const shownQuestion = kind === "reply" ? editableQuestion.trim() : "";
 
@@ -343,14 +343,7 @@ export function StoryCardModal({
                   >
                     <p
                       className="text-[0.5rem] font-extrabold"
-                      style={{
-                        color:
-                          activeTheme.id === "midnight"
-                            ? activeTheme.badgeColor
-                            : activeTheme.id === "newyear"
-                            ? "#181126"
-                            : "#FFB443",
-                      }}
+                      style={{ color: activeTheme.replyLabelColor }}
                     >
                       @{username} replies
                     </p>
@@ -400,36 +393,17 @@ export function StoryCardModal({
             </div>
           </div>
 
-          {/* Theme pills */}
-          <div
-            className="mt-3 flex flex-wrap items-center justify-center gap-1"
-            role="radiogroup"
-            aria-label="Story card background theme"
-          >
-            {STORY_THEMES.map((item) => {
-              const selected = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setTheme(item.id)}
-                  className={`press-tactile inline-flex min-h-8 items-center gap-1 rounded-full border px-2 py-1 text-[0.6875rem] font-bold cursor-pointer ${
-                    selected
-                      ? "border-ink-primary bg-ink-primary text-white"
-                      : "border-surface-border-strong bg-surface-soft text-ink-primary"
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/70"
-                    style={{ background: item.previewCss }}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          {/* Theme rail */}
+          <div className="mt-3">
+            <ThemePickerRow
+              compact
+              value={theme}
+              ariaLabel="Story card background theme"
+              onChange={(next) => {
+                setTheme(next);
+                setFeedback("");
+              }}
+            />
           </div>
 
           {/* Reply box toggle (only in reply mode) */}

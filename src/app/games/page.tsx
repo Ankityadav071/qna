@@ -7,8 +7,12 @@ import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { GamesShell } from "@/components/GamesShell";
 import type { OwnedMovieGame } from "@/components/MovieGamesHub";
+import { QueryErrorCard } from "@/components/QueryErrorCard";
 import { BRAND_NAME } from "@/lib/brand";
-import type { RoundHistoryEntry } from "@/lib/movie-games";
+import {
+  MOVIE_GAME_OPTIONS_EMBED,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -25,7 +29,11 @@ async function GamesLoader() {
     redirect("/signup?mode=login");
   }
 
-  const [{ data: profile }, { count: unreadCount }, { data: games }] = await Promise.all([
+  const [
+    { data: profile, error: profileErr },
+    { count: unreadCount, error: unreadErr },
+    { data: games, error: gamesErr },
+  ] = await Promise.all([
     supabase.from("users").select("username").eq("id", userId).maybeSingle(),
     supabase
       .from("messages")
@@ -35,15 +43,45 @@ async function GamesLoader() {
     supabase
       .from("movie_games")
       .select(
-        "id, slug, title, status, mode, current_round, closes_at, round_duration_minutes, round_history, winner_option_id, category, description, show_results_before_vote, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
+        `id, slug, title, status, mode, current_round, closes_at, round_duration_minutes, round_history, winner_option_id, category, description, show_results_before_vote, created_at, ${MOVIE_GAME_OPTIONS_EMBED}`
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(30),
   ]);
 
+  if (profileErr) {
+    console.error("[games] failed to load user profile:", profileErr.code, profileErr.message);
+    return (
+      <>
+        <AppTabs active="games" />
+        <QueryErrorCard
+          title="Couldn’t load your movies"
+          message="We couldn’t verify your account right now. Please try again."
+        />
+      </>
+    );
+  }
+
+  if (unreadErr) {
+    console.error("[games] failed to load unread count:", unreadErr.code, unreadErr.message);
+  }
+
   if (!profile) {
     redirect("/signup?mode=login");
+  }
+
+  if (gamesErr) {
+    console.error("[games] failed to load movie_games:", gamesErr.code, gamesErr.message);
+    return (
+      <>
+        <AppTabs active="games" unreadCount={unreadCount ?? 0} />
+        <QueryErrorCard
+          title="Couldn’t load your polls"
+          message="Your saved polls couldn’t be loaded right now. Please try again."
+        />
+      </>
+    );
   }
 
   const formatted: OwnedMovieGame[] = (games || []).map((g) => ({
@@ -90,10 +128,12 @@ export default function GamesPage() {
           fallback={
             <>
               <AppTabs active="games" />
-              <Card padding="lg" className="text-center">
-                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading movie games…
-                </p>
+              <Card padding="lg" className="flex flex-col gap-3">
+                <div className="h-4 w-28 rounded-full bg-surface-soft" />
+                <div className="h-7 w-2/3 rounded-xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
               </Card>
             </>
           }

@@ -61,7 +61,7 @@ async function PublicTierLoader({
   const tiers = Array.isArray(list.tiers) ? list.tiers : [];
   const rankingMode = isRankingList(tiers);
   const theme = getStoryTheme((list.theme as StoryThemeId) || "newyear");
-  const isDark = theme.id === "newyear" || theme.id === "midnight";
+  const isDark = theme.isDark;
   const totalMovies = tiers.reduce((s, r) => s + (r.items?.length || 0), 0);
 
   return (
@@ -77,7 +77,7 @@ async function PublicTierLoader({
         <span
           className="inline-flex items-center rounded-full px-3 py-0.5 text-[0.6875rem] font-extrabold text-ink-primary shadow-xs"
           style={{
-            backgroundColor: theme.id === "newyear" ? "#F5C451" : "#FFFFFF",
+            backgroundColor: theme.accentPillBg ?? "#FFFFFF",
           }}
         >
           {rankingMode ? "🏅 Top Ranking" : "🏆 Tier List"} · {totalMovies} movies

@@ -6,8 +6,13 @@ import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
 import { InboxList, type InboxPollReport, type InboxQuestionRef } from "@/components/InboxList";
 import { LegalFooter } from "@/components/LegalFooter";
+import { QueryErrorCard } from "@/components/QueryErrorCard";
 import { BRAND_NAME } from "@/lib/brand";
-import type { GameCategoryId, RoundHistoryEntry } from "@/lib/movie-games";
+import {
+  MOVIE_GAME_OPTIONS_EMBED,
+  type GameCategoryId,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -24,38 +29,77 @@ async function InboxLoader() {
     redirect("/signup?mode=login");
   }
 
-  const [{ data: profile }, { data: messages }, { data: questions }, { data: games }] =
-    await Promise.all([
-      supabase
-        .from("users")
-        .select("username, prompt")
-        .eq("id", userId)
-        .maybeSingle(),
-      supabase
-        .from("messages")
-        .select("id, text, read, created_at, question_id, question_text")
-        .eq("hidden", false)
-        .order("created_at", { ascending: false })
-        .limit(150),
-      supabase
-        .from("questions")
-        .select("id, slug, text, is_active, is_primary")
-        .eq("user_id", userId)
-        .order("is_primary", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(50),
-      supabase
-        .from("movie_games")
-        .select(
-          "id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
-        )
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(30),
-    ]);
+  const [
+    { data: profile, error: profileErr },
+    { data: messages, error: messagesErr },
+    { data: questions, error: questionsErr },
+    { data: games, error: gamesErr },
+  ] = await Promise.all([
+    supabase
+      .from("users")
+      .select("username, prompt")
+      .eq("id", userId)
+      .maybeSingle(),
+    supabase
+      .from("messages")
+      .select("id, text, read, created_at, question_id, question_text")
+      .eq("hidden", false)
+      .order("created_at", { ascending: false })
+      .limit(150),
+    supabase
+      .from("questions")
+      .select("id, slug, text, is_active, is_primary")
+      .eq("user_id", userId)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("movie_games")
+      .select(
+        `id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, ${MOVIE_GAME_OPTIONS_EMBED}`
+      )
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(30),
+  ]);
+
+  if (profileErr) {
+    console.error("[inbox] failed to load user profile:", profileErr.code, profileErr.message);
+    return (
+      <>
+        <AppTabs active="inbox" />
+        <QueryErrorCard
+          title="Couldn’t load your inbox"
+          message="We couldn’t verify your account right now. Please try again."
+        />
+      </>
+    );
+  }
 
   if (!profile) {
     redirect("/signup?mode=login");
+  }
+
+  if (messagesErr) {
+    console.error("[inbox] failed to load messages:", messagesErr.code, messagesErr.message);
+  }
+  if (questionsErr) {
+    console.error("[inbox] failed to load questions:", questionsErr.code, questionsErr.message);
+  }
+  if (gamesErr) {
+    console.error("[inbox] failed to load movie_games:", gamesErr.code, gamesErr.message);
+  }
+
+  if (messagesErr || questionsErr || gamesErr) {
+    return (
+      <>
+        <AppTabs active="inbox" />
+        <QueryErrorCard
+          title="Couldn’t load your inbox"
+          message="Your messages or poll reports couldn’t be loaded right now. Please retry."
+        />
+      </>
+    );
   }
 
   const safeMessages = messages || [];
@@ -113,10 +157,11 @@ export default function InboxPage() {
           fallback={
             <>
               <AppTabs active="inbox" />
-              <Card padding="lg" className="text-center">
-                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-                  Loading inbox…
-                </p>
+              <Card padding="lg" className="flex flex-col gap-3">
+                <div className="h-6 w-1/2 rounded-xl bg-surface-soft" />
+                <div className="h-12 w-full rounded-full bg-surface-soft" />
+                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
               </Card>
             </>
           }

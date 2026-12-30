@@ -14,15 +14,22 @@ Mobile-first anonymous Q&A web app built with **Next.js 16**, **Tailwind CSS v4*
 | `/signup` | Sign up (18+ gate, live username check), Sign in, and email password reset |
 | `/auth/callback` | PKCE callback with open-redirect guard |
 | `/reset-password` | Set a new password after email reset |
-| `/my-link` | Protected link hub, copy button, 3-step Instagram guide, story card export |
+| `/my-link` | Protected link hub, copy button, question cards, story card export |
 | `/[username]` | Public anonymous send page (300-char limit, random question, fly-away Sent confirmation) |
-| `/inbox` | Protected private inbox (unread state, reply-as-story modal, delete, report, block) |
+| `/inbox` | Protected private inbox (answered/unanswered filters, reply-as-story modal, poll reports, delete, report, block) |
+| `/games` | Protected Movie Votes, Elimination Battles, and Party Games hub |
+| `/g/[slug]` | Public movie poll / elimination battle voting page |
+| `/tiers` | Protected Tier Lists & Movie Rankings maker with live sync and Story cards |
+| `/t/[slug]` | Public shareable Tier List / Ranking view |
 | `/settings` | Protected settings (edit prompt, pause/resume link, confirm-by-username account delete) |
+| `/reports` | Protected owner reports review (lists reports submitted on your own messages) |
 | `/privacy` | Plain-English privacy policy |
 | `/terms` | Terms of use |
 | `/contact` | Complaints, safety reporting, and support contact |
 | `/design` | Design tokens, WCAG contrast pairings, and motion demos |
 | `POST /api/messages` | Server-only submission endpoint (Zod, abuse/link filter, salted hash, rate limit) |
+| `POST /api/games/vote` | Server-only movie poll/battle voting endpoint |
+| `GET /api/tmdb/*` | Optional TMDB movie search, trending, and poster proxy routes |
 
 ## Local setup
 
@@ -32,7 +39,18 @@ Mobile-first anonymous Q&A web app built with **Next.js 16**, **Tailwind CSS v4*
    - `NEXT_PUBLIC_SITE_URL` (`http://localhost:3000` locally)
    - `MESSAGE_API_SECRET` (must match `app_private.runtime_config` row `message_api_secret`)
    - `SENDER_HASH_SALT` (64-char random hex string; never prefix with `NEXT_PUBLIC_`)
-2. Apply migrations in order (`supabase/migrations/0001_step2_users.sql` → `0004_step5_account_deletion.sql`).
+   - `TMDB_API_KEY` (optional; enables live TMDB movie search and trending strips)
+2. Apply migrations in order:
+   1. `supabase/migrations/0001_step2_users.sql`
+   2. `supabase/migrations/0002_step3_messages.sql`
+   3. `supabase/migrations/0003_step4_reports_blocks.sql`
+   4. `supabase/migrations/0004_step5_account_deletion.sql`
+   5. `supabase/migrations/0005_dots_prompt_icons.sql`
+   6. `supabase/migrations/0006_movie_games.sql`
+   7. `supabase/migrations/0007_movie_games_upgrade.sql`
+   8. `supabase/migrations/0008_battles_timers_tiers.sql`
+   9. `supabase/migrations/0009_question_cards_inbox_group.sql`
+   10. `supabase/migrations/0010_add_story_themes.sql`
 3. Run:
 
 ```bash
