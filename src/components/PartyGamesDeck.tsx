@@ -542,6 +542,16 @@ export function PartyGamesDeck({
         kind="share"
         username={username}
         text={storyText || currentPrompt}
+        shareUrl={
+          postedPrompt && postedPrompt.text === storyText
+            ? postedPrompt.url
+            : `${origin}/${username}`
+        }
+        heading={
+          postedPrompt && postedPrompt.text === storyText
+            ? "Question is Live!"
+            : null
+        }
         onClose={() => setStoryText(null)}
       />
 

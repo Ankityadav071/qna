@@ -1418,6 +1418,7 @@ export function TierListBuilder({
         subtitle={subtitle}
         tiers={tiers}
         initialTheme={theme}
+        shareUrl={`${origin}/t/${activeList.slug}`}
         onThemeChange={(nextTheme) => {
           setTheme(nextTheme);
           markDirty();

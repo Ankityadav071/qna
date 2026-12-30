@@ -22,6 +22,10 @@ interface StoryCardModalProps {
   questionText?: string;
   promptIcon?: string | null;
   promptImageUrl?: string | null;
+  /** Optional direct URL to copy right from inside the Story modal */
+  shareUrl?: string | null;
+  /** Optional custom heading (e.g. 'Question is Live!') */
+  heading?: string | null;
   onClose: () => void;
   onExported?: () => void;
 }
@@ -34,6 +38,8 @@ export function StoryCardModal({
   questionText,
   promptIcon,
   promptImageUrl,
+  shareUrl,
+  heading,
   onClose,
   onExported,
 }: StoryCardModalProps) {
@@ -224,7 +230,7 @@ export function StoryCardModal({
                 id="story-modal-title"
                 className="text-[1.0625rem] font-extrabold text-ink-primary"
               >
-                {kind === "share" ? "Story Card" : "Reply Story Card"}
+                {heading || (kind === "share" ? "Story Card" : "Reply Story Card")}
               </h1>
               <p className="text-[0.6875rem] font-semibold text-ink-muted">
                 Drag the white card to move it anywhere
@@ -596,6 +602,24 @@ export function StoryCardModal({
             >
               {busy ? "Exporting..." : "Download PNG (1080×1920)"}
             </Button>
+            {shareUrl ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                fullWidth
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setFeedback("Link copied! Paste it as your Link sticker.");
+                  } catch {
+                    setFeedback(`Copy link: ${shareUrl}`);
+                  }
+                }}
+              >
+                Copy link
+              </Button>
+            ) : null}
           </div>
 
           {feedback ? (

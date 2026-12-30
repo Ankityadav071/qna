@@ -2,12 +2,22 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { Button, buttonClasses } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import {
+  MovieStoryCardModal,
+  type MovieStoryGameData,
+} from "@/components/MovieStoryCardModal";
 import { PromptBadge } from "@/components/PromptBadge";
 import { PromptPicker } from "@/components/PromptPicker";
 import { StoryCardModal } from "@/components/StoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
+import {
+  formatCountdown,
+  getPosterDisplayUrl,
+  type GameCategoryId,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import { type PromptIconId } from "@/lib/prompt-icons";
 import {
   pickRandomPrompt,
@@ -25,22 +35,40 @@ export interface OwnedQuestion {
   is_active: boolean;
   is_primary: boolean;
   created_at: string;
+  reply_count?: number;
 }
 
-interface LiveGameRef {
+export interface LiveGameRef {
   id: string;
   slug: string;
   title: string;
-  mode: string;
-  status: string;
+  mode: "poll" | "battle";
+  status: "active" | "closed";
   current_round: number;
+  closes_at: string | null;
+  round_history: RoundHistoryEntry[];
+  winner_option_id: string | null;
+  category: GameCategoryId;
+  description: string | null;
+  options: Array<{
+    id: string;
+    title: string;
+    year: string | null;
+    poster_path: string | null;
+    custom_poster_url?: string | null;
+    vote_count: number;
+    eliminated_in_round?: number | null;
+  }>;
 }
 
-interface LiveTierRef {
+export interface LiveTierRef {
   id: string;
   slug: string;
   title: string;
+  subtitle: string | null;
   is_public: boolean;
+  is_ranking: boolean;
+  movie_count: number;
 }
 
 interface MyLinkCardProps {
@@ -101,17 +129,26 @@ export function MyLinkCard({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [justPosted, setJustPosted] = useState<OwnedQuestion | null>(null);
+
+  const [expandedQId, setExpandedQId] = useState<string | null>(
+    initialQuestions[0]?.id ?? null
+  );
+  const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
+  const [expandedTierId, setExpandedTierId] = useState<string | null>(null);
+
   const [editingQId, setEditingQId] = useState<string | null>(null);
   const [editQText, setEditQText] = useState("");
   const [savingEditQ, setSavingEditQ] = useState(false);
+
   const [storyTarget, setStoryTarget] = useState<{
     text: string;
     icon?: string | null;
     imageUrl?: string | null;
+    shareUrl?: string | null;
+    heading?: string | null;
   } | null>(null);
-
-  const hubUrl = `${origin}/${username}`;
-  const displayHub = `${origin.replace(/^https?:\/\//, "")}/${username}`;
+  const [storyGame, setStoryGame] = useState<MovieStoryGameData | null>(null);
 
   function handleShuffle(mood?: PromptMood) {
     setActiveMood(mood ?? null);
@@ -121,11 +158,14 @@ export function MyLinkCard({
   }
 
   async function copyText(key: string, value: string, msg: string) {
+    setCopiedKey(key);
+    setStatus(msg);
+    window.setTimeout(
+      () => setCopiedKey((curr) => (curr === key ? null : curr)),
+      1800
+    );
     try {
       await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      setStatus(msg);
-      window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       setStatus(`Copy manually: ${value}`);
     }
@@ -170,7 +210,6 @@ export function MyLinkCard({
         return;
       }
 
-      // Sync main users.prompt if this is the first question
       if (questions.length === 0) {
         await supabase
           .from("users")
@@ -182,9 +221,22 @@ export function MyLinkCard({
           .eq("id", userId);
       }
 
-      setQuestions((prev) => [created, ...prev]);
-      setStatus("New question live! Share its link or story card below.");
+      const fullCreated: OwnedQuestion = { ...created, reply_count: 0 };
+      const qUrl = `${origin}/${username}?q=${fullCreated.slug}`;
+      setQuestions((prev) => [fullCreated, ...prev]);
+      setJustPosted(fullCreated);
+      setExpandedQId(fullCreated.id);
+      setStatus("Question live! Post your Story card & copy link below.");
       setSwapTick((t) => t + 1);
+
+      // Immediately open Story card modal with Copy link right inside!
+      setStoryTarget({
+        text: fullCreated.text,
+        icon: fullCreated.prompt_icon,
+        imageUrl: fullCreated.prompt_image_url,
+        shareUrl: qUrl,
+        heading: "Question is Live!",
+      });
     } finally {
       setSaving(false);
     }
@@ -192,7 +244,14 @@ export function MyLinkCard({
 
   async function handleSetPrimary(q: OwnedQuestion) {
     setError("");
-    setStatus("");
+    setStatus("Set as your main question!");
+    setQuestions((prev) =>
+      prev.map((item) => ({
+        ...item,
+        is_primary: item.id === q.id,
+        is_active: item.id === q.id ? true : item.is_active,
+      }))
+    );
     const supabase = createClient();
     await supabase
       .from("questions")
@@ -211,14 +270,6 @@ export function MyLinkCard({
           prompt_image_url: q.prompt_image_url,
         })
         .eq("id", userId);
-      setQuestions((prev) =>
-        prev.map((item) => ({
-          ...item,
-          is_primary: item.id === q.id,
-          is_active: item.id === q.id ? true : item.is_active,
-        }))
-      );
-      setStatus("Set as your main question!");
     }
   }
 
@@ -247,15 +298,11 @@ export function MyLinkCard({
 
   async function handleDeleteQuestion(q: OwnedQuestion) {
     if (q.is_primary) return;
+    setQuestions((prev) => prev.filter((item) => item.id !== q.id));
+    if (justPosted?.id === q.id) setJustPosted(null);
+    setStatus("Question removed. Old inbox replies stay saved.");
     const supabase = createClient();
-    const { error: delErr } = await supabase
-      .from("questions")
-      .delete()
-      .eq("id", q.id);
-    if (!delErr) {
-      setQuestions((prev) => prev.filter((item) => item.id !== q.id));
-      setStatus("Question removed. Old inbox replies keep their saved question label.");
-    }
+    await supabase.from("questions").delete().eq("id", q.id);
   }
 
   async function handleSaveQuestionEdit(q: OwnedQuestion) {
@@ -294,7 +341,7 @@ export function MyLinkCard({
       );
       setEditingQId(null);
       setEditQText("");
-      setStatus("Question updated! Old inbox replies keep their original question label.");
+      setStatus("Question updated!");
     } finally {
       setSavingEditQ(false);
     }
@@ -307,7 +354,7 @@ export function MyLinkCard({
         <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2 text-[0.6875rem] font-extrabold text-ink-secondary">
           <span>1. Post question</span>
           <span aria-hidden="true">→</span>
-          <span>2. Share link / Story</span>
+          <span>2. Share Story + link</span>
           <span aria-hidden="true">→</span>
           <span>3. Read in Inbox</span>
         </div>
@@ -348,11 +395,9 @@ export function MyLinkCard({
           </button>
         </div>
 
-        <h1 className="mt-3 text-section text-ink-primary">
-          Ask a question
-        </h1>
+        <h1 className="mt-3 text-section text-ink-primary">Ask a question</h1>
         <p className="mt-1 text-[0.875rem] text-ink-secondary">
-          Write your own or tap <strong>Change question</strong>. Friends reply privately without an account.
+          Posting opens your Story card immediately with a one-tap Copy link button.
         </p>
 
         <form onSubmit={handleAddQuestion} className="mt-3 flex flex-col gap-3" noValidate>
@@ -427,7 +472,7 @@ export function MyLinkCard({
             </p>
           ) : null}
 
-          {status ? (
+          {status && !justPosted ? (
             <p
               role="status"
               aria-live="polite"
@@ -447,72 +492,121 @@ export function MyLinkCard({
                   text: draftText.trim() || initialPrompt,
                   icon: draftIcon,
                   imageUrl: draftImageUrl,
+                  shareUrl: `${origin}/${username}`,
                 })
               }
             >
-              Story card
+              Preview Story
             </Button>
             <Button type="submit" variant="primary" size="md" disabled={saving}>
-              {saving ? "Posting..." : "Post question"}
+              {saving ? "Posting..." : "Post & Share"}
             </Button>
           </div>
         </form>
+
+        {/* Persistent Just Posted card right below form */}
+        {justPosted ? (
+          <div className="animate-pop-badge mt-3 rounded-2xl border border-success/40 bg-success-bg p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[0.6875rem] font-extrabold text-success">
+                  ✓ Just posted live!
+                </p>
+                <p className="truncate text-[0.875rem] font-extrabold text-ink-primary">
+                  {justPosted.text}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss just posted"
+                onClick={() => setJustPosted(null)}
+                className="text-[0.875rem] font-bold text-ink-muted cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setStoryTarget({
+                    text: justPosted.text,
+                    icon: justPosted.prompt_icon,
+                    imageUrl: justPosted.prompt_image_url,
+                    shareUrl: `${origin}/${username}?q=${justPosted.slug}`,
+                    heading: "Question is Live!",
+                  })
+                }
+                className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+              >
+                Story card
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  copyText(
+                    `jp-${justPosted.id}`,
+                    `${origin}/${username}?q=${justPosted.slug}`,
+                    "Question link copied!"
+                  )
+                }
+                className="press-tactile min-h-9 rounded-full bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+              >
+                {copiedKey === `jp-${justPosted.id}` ? "Copied!" : "Copy link"}
+              </button>
+              <Link
+                href={`/${username}?q=${justPosted.slug}`}
+                className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+              >
+                View page
+              </Link>
+            </div>
+          </div>
+        ) : null}
       </Card>
 
-      {/* Overall Live Hub Link */}
-      <Card as="section" padding="md" className="text-center">
-        <p className="text-[0.75rem] font-extrabold tracking-[0.02em] text-violet-deep">
-          ALL LIVE LINKS HUB
-        </p>
-        <div className="mt-2 rounded-2xl border border-surface-border-strong bg-surface-soft px-3 py-2.5">
-          <code className="break-all text-[0.875rem] font-extrabold text-ink-primary">
-            {displayHub}
-          </code>
-        </div>
-        <div className="mt-2.5 grid grid-cols-2 gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            onClick={() => copyText("hub", hubUrl, "Overall hub link copied!")}
-          >
-            {copiedKey === "hub" ? "Copied!" : "Copy hub link"}
-          </Button>
-          <Link
-            href={`/${username}`}
-            className={buttonClasses({ variant: "secondary", size: "md" })}
-          >
-            Preview page
-          </Link>
-        </div>
-      </Card>
-
-      {/* Live Questions List */}
+      {/* All Posted Question Cards (tap any card to expand full actions & details) */}
       <Card as="section" padding="md">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
             Your questions ({questions.length})
           </h2>
+          <Link
+            href="/inbox"
+            className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2"
+          >
+            Inbox →
+          </Link>
         </div>
+        <p className="mt-0.5 text-[0.75rem] text-ink-muted">
+          Tap any question to view Story card, link, replies, edit &amp; controls.
+        </p>
 
         {questions.length === 0 ? (
-          <p className="mt-2 text-[0.875rem] text-ink-secondary">
-            Post your first question above to get a shareable link.
+          <p className="mt-3 text-[0.875rem] text-ink-secondary">
+            Post your first question above to get started.
           </p>
         ) : (
           <ul className="mt-3 flex flex-col gap-2.5">
             {questions.map((q) => {
               const qUrl = `${origin}/${username}?q=${q.slug}`;
+              const isOpen = expandedQId === q.id || editingQId === q.id;
               return (
                 <li
                   key={q.id}
-                  className={`rounded-2xl border p-3 ${
+                  className={`rounded-2xl border p-3 transition-colors ${
                     q.is_primary
                       ? "border-violet-brand/45 bg-surface-soft"
                       : "border-surface-border bg-white"
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedQId((curr) => (curr === q.id ? null : q.id))
+                    }
+                    className="flex w-full items-start gap-2.5 text-left cursor-pointer"
+                  >
                     <PromptBadge
                       icon={q.prompt_icon}
                       imageUrl={q.prompt_image_url}
@@ -521,110 +615,134 @@ export function MyLinkCard({
                     <div className="min-w-0 flex-1">
                       <p className="text-[0.6875rem] font-extrabold text-violet-deep">
                         {q.is_primary ? "Main · " : ""}
-                        {q.is_active ? "Live" : "Paused"}
+                        {q.is_active ? "Live" : "Paused"} · {q.reply_count || 0}{" "}
+                        {q.reply_count === 1 ? "reply" : "replies"}
                       </p>
-                      {editingQId === q.id ? (
-                        <div className="mt-1.5 flex flex-col gap-2">
-                          <textarea
-                            rows={2}
-                            maxLength={140}
-                            value={editQText}
-                            onChange={(e) => setEditQText(e.target.value)}
-                            aria-label="Edit question text"
-                            className="w-full resize-none rounded-xl border border-violet-brand bg-white px-3 py-2 text-[1rem] leading-[1.35] font-bold text-ink-primary focus:outline-none focus:ring-2 focus:ring-violet-brand/25"
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSaveQuestionEdit(q)}
-                              disabled={savingEditQ}
-                              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-violet-brand px-3 text-[0.6875rem] font-extrabold text-white disabled:opacity-60 cursor-pointer"
-                            >
-                              {savingEditQ ? "Saving..." : "Save"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingQId(null);
-                                setEditQText("");
-                              }}
-                              disabled={savingEditQ}
-                              className="min-h-8 rounded-full bg-surface-soft px-3 text-[0.6875rem] font-bold text-ink-secondary cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <span className="ml-auto text-[0.6875rem] font-semibold text-ink-muted">
-                              {editQText.length}/140
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="mt-0.5 text-[0.9375rem] leading-[1.3] font-extrabold text-ink-primary">
-                          {q.text}
-                        </p>
-                      )}
+                      <p className="mt-0.5 text-[0.9375rem] leading-[1.3] font-extrabold text-ink-primary">
+                        {q.text}
+                      </p>
                     </div>
-                  </div>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyText(q.id, qUrl, "Question link copied!")
-                      }
-                      className="press-tactile inline-flex min-h-8 items-center rounded-full bg-ink-primary px-3 text-[0.6875rem] font-extrabold text-white cursor-pointer"
-                    >
-                      {copiedKey === q.id ? "Copied!" : "Copy link"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStoryTarget({
-                          text: q.text,
-                          icon: q.prompt_icon,
-                          imageUrl: q.prompt_image_url,
-                        })
-                      }
-                      className="press-tactile inline-flex min-h-8 items-center rounded-full border border-surface-border-strong bg-white px-3 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
-                    >
-                      Story card
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingQId(q.id);
-                        setEditQText(q.text);
-                        setError("");
-                      }}
-                      className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-ink-primary cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    {!q.is_primary ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSetPrimary(q)}
-                        className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-violet-deep cursor-pointer"
-                      >
-                        Make main
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(q)}
-                      className="min-h-8 rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-bold text-ink-secondary cursor-pointer"
-                    >
-                      {q.is_active ? "Pause" : "Resume"}
-                    </button>
-                    {!q.is_primary ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteQuestion(q)}
-                        className="min-h-8 rounded-full px-2.5 text-[0.6875rem] font-bold text-danger cursor-pointer"
-                      >
-                        Delete
-                      </button>
-                    ) : null}
-                  </div>
+                    <span className="mt-1 shrink-0 text-[0.75rem] font-bold text-ink-muted">
+                      {isOpen ? "▴" : "▾"}
+                    </span>
+                  </button>
+
+                  {editingQId === q.id ? (
+                    <div className="mt-2.5 flex flex-col gap-2 border-t border-surface-border pt-2.5">
+                      <textarea
+                        rows={2}
+                        maxLength={140}
+                        value={editQText}
+                        onChange={(e) => setEditQText(e.target.value)}
+                        aria-label="Edit question text"
+                        className="w-full resize-none rounded-xl border border-violet-brand bg-white px-3 py-2 text-[1rem] leading-[1.35] font-bold text-ink-primary focus:outline-none focus:ring-2 focus:ring-violet-brand/25"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveQuestionEdit(q)}
+                          disabled={savingEditQ}
+                          className="press-tactile inline-flex min-h-8 items-center rounded-full bg-violet-brand px-3 text-[0.6875rem] font-extrabold text-white disabled:opacity-60 cursor-pointer"
+                        >
+                          {savingEditQ ? "Saving..." : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQId(null);
+                            setEditQText("");
+                          }}
+                          disabled={savingEditQ}
+                          className="min-h-8 rounded-full bg-surface-soft px-3 text-[0.6875rem] font-bold text-ink-secondary cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <span className="ml-auto text-[0.6875rem] font-semibold text-ink-muted">
+                          {editQText.length}/140
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isOpen && editingQId !== q.id ? (
+                    <div className="mt-2.5 space-y-2 border-t border-surface-border pt-2.5">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStoryTarget({
+                              text: q.text,
+                              icon: q.prompt_icon,
+                              imageUrl: q.prompt_image_url,
+                              shareUrl: qUrl,
+                            })
+                          }
+                          className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        >
+                          Story card
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(q.id, qUrl, "Question link copied!")
+                          }
+                          className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        >
+                          {copiedKey === q.id ? "Copied!" : "Copy link"}
+                        </button>
+                        <Link
+                          href={`/${username}?q=${q.slug}`}
+                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                        >
+                          View page
+                        </Link>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQId(q.id);
+                            setEditQText(q.text);
+                            setError("");
+                          }}
+                          className="min-h-8 rounded-full bg-white px-2.5 text-[0.6875rem] font-bold text-ink-primary border border-surface-border cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        {!q.is_primary ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetPrimary(q)}
+                            className="min-h-8 rounded-full bg-white px-2.5 text-[0.6875rem] font-bold text-violet-deep border border-surface-border cursor-pointer"
+                          >
+                            Make main
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(q)}
+                          className="min-h-8 rounded-full bg-white px-2.5 text-[0.6875rem] font-bold text-ink-secondary border border-surface-border cursor-pointer"
+                        >
+                          {q.is_active ? "Pause" : "Resume"}
+                        </button>
+                        <Link
+                          href="/inbox"
+                          className="inline-flex min-h-8 items-center rounded-full bg-white px-2.5 text-[0.6875rem] font-bold text-ink-secondary border border-surface-border"
+                        >
+                          Replies ({q.reply_count || 0})
+                        </Link>
+                        {!q.is_primary ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuestion(q)}
+                            className="min-h-8 rounded-full px-2.5 text-[0.6875rem] font-bold text-danger cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -632,61 +750,268 @@ export function MyLinkCard({
         )}
       </Card>
 
-      {/* Quick links for live Movie Games & Tier Lists */}
-      {liveGames.length > 0 || liveTierLists.length > 0 ? (
+      {/* Live Movies, Battles & Tier/Ranking Lists with FULL details & actions */}
+      {liveGames.length > 0 ? (
         <Card as="section" padding="md">
-          <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
-            Other live links
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+              Your Movie Votes &amp; Battles ({liveGames.length})
+            </h2>
+            <Link
+              href="/games"
+              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2"
+            >
+              Manage →
+            </Link>
+          </div>
+          <p className="mt-0.5 text-[0.75rem] text-ink-muted">
+            Tap any poll or battle for live results, Story card &amp; share link.
+          </p>
+
           <ul className="mt-2.5 flex flex-col gap-2">
-            {liveGames.map((g) => (
-              <li
-                key={g.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="text-[0.6875rem] font-extrabold text-violet-deep">
-                    {g.mode === "battle" ? `Battle R${g.current_round}` : "Movie Vote"}
-                  </p>
-                  <p className="truncate text-[0.875rem] font-bold text-ink-primary">
-                    {g.title}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyText(g.id, `${origin}/g/${g.slug}`, "Game link copied!")
-                  }
-                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+            {liveGames.map((g) => {
+              const isBattle = g.mode === "battle";
+              const isOpen = expandedGameId === g.id;
+              const totalVotes = g.options.reduce(
+                (s, o) => s + (o.eliminated_in_round ? 0 : o.vote_count),
+                0
+              );
+              const maxVotes = Math.max(
+                0,
+                ...g.options.map((o) =>
+                  o.eliminated_in_round ? 0 : o.vote_count
+                )
+              );
+              const leader = g.options.find(
+                (o) =>
+                  (g.winner_option_id && o.id === g.winner_option_id) ||
+                  (!o.eliminated_in_round &&
+                    maxVotes > 0 &&
+                    o.vote_count === maxVotes)
+              );
+              const countdown =
+                g.status === "active" ? formatCountdown(g.closes_at) : null;
+
+              return (
+                <li
+                  key={g.id}
+                  className="rounded-2xl border border-surface-border bg-surface-soft p-3"
                 >
-                  {copiedKey === g.id ? "Copied" : "Copy"}
-                </button>
-              </li>
-            ))}
-            {liveTierLists.map((t) => (
-              <li
-                key={t.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="text-[0.6875rem] font-extrabold text-violet-deep">
-                    Tier List
-                  </p>
-                  <p className="truncate text-[0.875rem] font-bold text-ink-primary">
-                    {t.title}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyText(t.id, `${origin}/t/${t.slug}`, "Tier link copied!")
-                  }
-                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedGameId((curr) => (curr === g.id ? null : g.id))
+                    }
+                    className="flex w-full items-start justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                        {isBattle ? `⚔️ Battle R${g.current_round}` : "🎬 Movie Vote"} ·{" "}
+                        {g.status === "active" ? "Live" : "Closed"} · {totalVotes}{" "}
+                        {totalVotes === 1 ? "vote" : "votes"}
+                        {countdown ? ` · ${countdown}` : ""}
+                      </p>
+                      <p className="truncate text-[0.9375rem] font-extrabold text-ink-primary">
+                        {g.title}
+                      </p>
+                      {leader ? (
+                        <p className="text-[0.75rem] font-semibold text-ink-secondary">
+                          {g.winner_option_id
+                            ? `Winner: ${leader.title}`
+                            : isBattle
+                            ? `Most voted out: ${leader.title}`
+                            : `Leading: ${leader.title}`}
+                        </p>
+                      ) : null}
+                    </div>
+                    <span className="mt-1 shrink-0 text-[0.75rem] font-bold text-ink-muted">
+                      {isOpen ? "▴" : "▾"}
+                    </span>
+                  </button>
+
+                  {isOpen ? (
+                    <div className="mt-2.5 space-y-2 border-t border-surface-border pt-2.5">
+                      <ul className="space-y-1">
+                        {g.options.slice(0, 6).map((opt) => {
+                          const isOut = Boolean(opt.eliminated_in_round);
+                          const pct =
+                            totalVotes > 0 && !isOut
+                              ? Math.round((opt.vote_count / totalVotes) * 100)
+                              : 0;
+                          const thumb = getPosterDisplayUrl(
+                            opt.poster_path,
+                            opt.custom_poster_url,
+                            "w92"
+                          );
+                          return (
+                            <li
+                              key={opt.id}
+                              className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-[0.75rem] font-bold"
+                            >
+                              {thumb ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  className="h-6 w-4 shrink-0 rounded-sm object-cover"
+                                />
+                              ) : null}
+                              <span
+                                className={`min-w-0 flex-1 truncate ${
+                                  isOut
+                                    ? "line-through text-ink-muted"
+                                    : "text-ink-primary"
+                                }`}
+                              >
+                                {opt.title}
+                              </span>
+                              <span className="shrink-0 text-violet-deep">
+                                {isOut
+                                  ? `OUT R${opt.eliminated_in_round}`
+                                  : `${pct}% (${opt.vote_count})`}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+
+                      {isBattle && g.round_history.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {g.round_history.map((h) => (
+                            <span
+                              key={`ml-h-${g.id}-${h.round}`}
+                              className="rounded-full bg-white px-2 py-0.5 text-[0.6875rem] font-bold text-ink-secondary"
+                            >
+                              R{h.round} out: {h.eliminated_title}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStoryGame({
+                              slug: g.slug,
+                              title: g.title,
+                              description: g.description,
+                              category: g.category,
+                              mode: g.mode,
+                              status: g.status,
+                              current_round: g.current_round,
+                              winner_option_id: g.winner_option_id,
+                              round_history: g.round_history,
+                              options: g.options,
+                            })
+                          }
+                          className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        >
+                          {g.status === "closed" ? "Winner card" : "Story card"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(
+                              g.id,
+                              `${origin}/g/${g.slug}`,
+                              "Vote link copied!"
+                            )
+                          }
+                          className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                        >
+                          {copiedKey === g.id ? "Copied!" : "Copy link"}
+                        </button>
+                        <Link
+                          href={`/g/${g.slug}`}
+                          className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                        >
+                          Open poll
+                        </Link>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      ) : null}
+
+      {liveTierLists.length > 0 ? (
+        <Card as="section" padding="md">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
+              Your Tier Lists &amp; Rankings ({liveTierLists.length})
+            </h2>
+            <Link
+              href="/tiers"
+              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2"
+            >
+              Edit →
+            </Link>
+          </div>
+          <ul className="mt-2.5 flex flex-col gap-2">
+            {liveTierLists.map((t) => {
+              const isOpen = expandedTierId === t.id;
+              return (
+                <li
+                  key={t.id}
+                  className="rounded-2xl border border-surface-border bg-surface-soft p-3"
                 >
-                  {copiedKey === t.id ? "Copied" : "Copy"}
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedTierId((curr) => (curr === t.id ? null : t.id))
+                    }
+                    className="flex w-full items-start justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                        {t.is_ranking ? "🏅 Ranking List" : "🏆 Tier List"} ·{" "}
+                        {t.movie_count} movies
+                      </p>
+                      <p className="truncate text-[0.9375rem] font-extrabold text-ink-primary">
+                        {t.title}
+                      </p>
+                    </div>
+                    <span className="mt-1 shrink-0 text-[0.75rem] font-bold text-ink-muted">
+                      {isOpen ? "▴" : "▾"}
+                    </span>
+                  </button>
+
+                  {isOpen ? (
+                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-surface-border pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(
+                            t.id,
+                            `${origin}/t/${t.slug}`,
+                            "Share link copied!"
+                          )
+                        }
+                        className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                      >
+                        {copiedKey === t.id ? "Copied!" : "Copy link"}
+                      </button>
+                      <Link
+                        href={`/t/${t.slug}`}
+                        className="inline-flex min-h-9 items-center justify-center rounded-full border border-surface-border-strong bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary"
+                      >
+                        View public
+                      </Link>
+                      <Link
+                        href="/tiers"
+                        className="inline-flex min-h-9 items-center justify-center rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white"
+                      >
+                        Open editor
+                      </Link>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </Card>
       ) : null}
@@ -698,8 +1023,16 @@ export function MyLinkCard({
         text={storyTarget?.text || initialPrompt}
         promptIcon={storyTarget?.icon || draftIcon}
         promptImageUrl={storyTarget?.imageUrl ?? draftImageUrl}
+        shareUrl={storyTarget?.shareUrl}
+        heading={storyTarget?.heading}
         onClose={() => setStoryTarget(null)}
-        onExported={() => setStatus("Story card ready!")}
+      />
+
+      <MovieStoryCardModal
+        open={storyGame !== null}
+        username={username}
+        game={storyGame}
+        onClose={() => setStoryGame(null)}
       />
     </div>
   );

@@ -20,6 +20,7 @@ interface TierStoryCardModalProps {
   subtitle?: string | null;
   tiers: TierRow[];
   initialTheme?: StoryThemeId;
+  shareUrl?: string | null;
   onThemeChange?: (theme: StoryThemeId) => void;
   onClose: () => void;
 }
@@ -31,6 +32,7 @@ export function TierStoryCardModal({
   subtitle,
   tiers,
   initialTheme = "newyear",
+  shareUrl,
   onThemeChange,
   onClose,
 }: TierStoryCardModalProps) {
@@ -323,6 +325,24 @@ export function TierStoryCardModal({
                 ? "Download Ranking PNG (1080×1920)"
                 : "Download Tier PNG (1080×1920)"}
             </Button>
+            {shareUrl ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                fullWidth
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setFeedback("Share link copied!");
+                  } catch {
+                    setFeedback(`Copy link: ${shareUrl}`);
+                  }
+                }}
+              >
+                Copy share link
+              </Button>
+            ) : null}
           </div>
 
           {feedback ? (

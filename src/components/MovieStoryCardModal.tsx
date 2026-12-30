@@ -672,6 +672,25 @@ export function MovieStoryCardModal({
             >
               {busy ? "Exporting..." : "Download PNG (1080×1920)"}
             </Button>
+            {game ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                fullWidth
+                onClick={async () => {
+                  const url = `${window.location.origin}/g/${game.slug}`;
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    setFeedback("Vote link copied! Paste it as your Link sticker.");
+                  } catch {
+                    setFeedback(`Copy link: ${url}`);
+                  }
+                }}
+              >
+                Copy vote link
+              </Button>
+            ) : null}
           </div>
 
           {feedback ? (
