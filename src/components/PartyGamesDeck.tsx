@@ -412,31 +412,31 @@ export function PartyGamesDeck({
                 type="button"
                 aria-label="Dismiss launched duel"
                 onClick={() => setLaunchedDuel(null)}
-                className="text-[0.875rem] font-bold text-ink-muted cursor-pointer"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[1.125rem] font-bold text-ink-muted cursor-pointer"
               >
                 ×
               </button>
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setDuelStoryGame(launchedDuel.storyData)}
-                className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                className="press-tactile min-h-11 rounded-full bg-violet-brand px-2 text-[0.8125rem] font-extrabold text-white cursor-pointer"
               >
-                Story card
+                Story
               </button>
               <button
                 type="button"
                 onClick={() => copyQuick(`duel-${launchedDuel.slug}`, launchedDuel.url)}
-                className="press-tactile min-h-9 rounded-full bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                className="press-tactile min-h-11 rounded-full bg-white px-2 text-[0.8125rem] font-extrabold text-ink-primary cursor-pointer"
               >
-                {copiedKey === `duel-${launchedDuel.slug}` ? "Copied!" : "Copy link"}
+                {copiedKey === `duel-${launchedDuel.slug}` ? "Copied!" : "Copy"}
               </button>
               <Link
                 href={`/g/${launchedDuel.slug}`}
-                className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.8125rem] font-extrabold text-white"
               >
-                Open poll
+                Open
               </Link>
             </div>
           </div>

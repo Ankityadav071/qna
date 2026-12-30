@@ -416,6 +416,7 @@ export function MyLinkCard({
         <form onSubmit={handleAddQuestion} className="mt-3 flex flex-col gap-3" noValidate>
           <div className="relative">
             <textarea
+              id="my-question-input"
               key={`qinput-${swapTick}`}
               rows={2}
               maxLength={140}
@@ -596,9 +597,24 @@ export function MyLinkCard({
         </p>
 
         {questions.length === 0 ? (
-          <p className="mt-3 text-[0.875rem] text-ink-secondary">
-            Post your first question above to get started.
-          </p>
+          <div className="mt-3 rounded-2xl border border-dashed border-surface-border-strong bg-surface-soft p-4 text-center">
+            <p className="text-[0.9375rem] font-extrabold text-ink-primary">
+              No live questions yet
+            </p>
+            <p className="mt-1 text-[0.8125rem] text-ink-secondary">
+              Write or shuffle a prompt above to share your first anonymous Q&amp;A link.
+            </p>
+            <div className="mt-3">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => document.getElementById("my-question-input")?.focus()}
+              >
+                Write a question
+              </Button>
+            </div>
+          </div>
         ) : (
           <ul className="mt-3 flex flex-col gap-2.5">
             {questions.map((q) => {
