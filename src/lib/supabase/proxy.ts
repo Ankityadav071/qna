@@ -43,7 +43,8 @@ export async function updateSession(request: NextRequest) {
 
   if (
     !isAuthenticated &&
-    (path.startsWith("/my-link") ||
+    (path.startsWith("/setup") ||
+      path.startsWith("/my-link") ||
       path.startsWith("/inbox") ||
       path.startsWith("/settings"))
   ) {

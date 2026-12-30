@@ -9,7 +9,7 @@ import { FieldTextarea } from "@/components/Field";
 import { PromptBadge } from "@/components/PromptBadge";
 import { PromptPicker } from "@/components/PromptPicker";
 import { StoryCardModal } from "@/components/StoryCardModal";
-import { DEFAULT_PROMPT } from "@/lib/brand";
+import { DEFAULT_PROMPT, DEFAULT_SITE_URL } from "@/lib/brand";
 import { type PromptIconId } from "@/lib/prompt-icons";
 import { pickRandomPrompt } from "@/lib/random-prompts";
 import { createClient } from "@/lib/supabase/client";
@@ -25,7 +25,7 @@ interface MyLinkCardProps {
 
 const emptySubscribe = () => () => {};
 const getClientOrigin = () => window.location.origin;
-const getServerOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+const getServerOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
 
 export function MyLinkCard({
   userId,
@@ -44,7 +44,7 @@ export function MyLinkCard({
   const [promptImageUrl, setPromptImageUrl] = useState<string | null>(
     initialPromptImageUrl ?? null
   );
-  const [setupOpen, setSetupOpen] = useState(initialPrompt === DEFAULT_PROMPT);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [setupError, setSetupError] = useState("");
   const [setupStatus, setSetupStatus] = useState("");

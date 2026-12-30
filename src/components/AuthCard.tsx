@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { FieldInput, FieldTextarea } from "@/components/Field";
-import { PromptPicker } from "@/components/PromptPicker";
-import { type PromptIconId } from "@/lib/prompt-icons";
+import { FieldInput } from "@/components/Field";
+import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/client";
 import {
   forgotPasswordSchema,
@@ -21,8 +20,14 @@ type AuthMode = "signup" | "login" | "forgot";
 type UsernameStatus = "idle" | "checking" | "available" | "taken" | "invalid";
 
 function getSiteOrigin(): string {
-  if (typeof window !== "undefined") return window.location.origin;
-  return process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  if (typeof window !== "undefined") {
+    const origin = window.location.origin;
+    if (!origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+      return origin;
+    }
+    return origin;
+  }
+  return process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
 }
 
 function parseMode(raw: string | null): AuthMode {
@@ -39,9 +44,6 @@ export function AuthCard() {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [customPrompt, setCustomPrompt] = useState("");
-  const [promptIcon, setPromptIcon] = useState<PromptIconId>("spark");
-  const [showCustomPrompt, setShowCustomPrompt] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [checkedUsername, setCheckedUsername] = useState<{
@@ -135,8 +137,6 @@ export function AuthCard() {
       username,
       email,
       password,
-      prompt: customPrompt.trim() || undefined,
-      promptIcon,
       ageConfirmed,
     });
     if (!parsed.success) {
@@ -161,12 +161,10 @@ export function AuthCard() {
         email: parsed.data.email,
         password: parsed.data.password,
         options: {
-          emailRedirectTo: `${getSiteOrigin()}/auth/callback?next=/my-link`,
+          emailRedirectTo: `${getSiteOrigin()}/auth/callback?next=/setup`,
           data: {
             username: parsed.data.username,
             age_confirmed: true,
-            prompt: parsed.data.prompt || "",
-            prompt_icon: parsed.data.promptIcon || "spark",
           },
         },
       });
@@ -184,13 +182,13 @@ export function AuthCard() {
       }
 
       if (data.session) {
-        router.push("/my-link");
+        router.push("/setup");
         router.refresh();
         return;
       }
 
       setNotice(
-        `Check ${parsed.data.email} for a confirmation link to activate @${parsed.data.username}.`
+        `Check ${parsed.data.email} to confirm @${parsed.data.username}. Once confirmed, you’ll set up your question and icon.`
       );
     } finally {
       setSubmitting(false);
@@ -305,9 +303,12 @@ export function AuthCard() {
 
       {mode === "signup" ? (
         <>
-          <h1 className="text-section text-ink-primary">Claim your link</h1>
+          <p className="text-[0.75rem] font-extrabold text-violet-deep">
+            Step 1 of 2
+          </p>
+          <h1 className="mt-0.5 text-section text-ink-primary">Claim your link</h1>
           <p className="mt-1.5 text-[0.9375rem] text-ink-secondary">
-            Pick a handle (dots allowed!) and keep your email private for resets.
+            Pick your handle first. You’ll set your custom question and icon on the next step.
           </p>
 
           <form onSubmit={handleSignup} className="mt-5 flex flex-col gap-4" noValidate>
@@ -343,7 +344,7 @@ export function AuthCard() {
                 </p>
               ) : !fieldErrors.username ? (
                 <p className="mt-1.5 text-[0.75rem] font-semibold text-ink-muted">
-                  Letters, numbers, underscores, and dots (e.g. alex.reads)
+                  Letters, numbers, underscores, and dots allowed.
                 </p>
               ) : null}
             </div>
@@ -385,43 +386,6 @@ export function AuthCard() {
               >
                 {showPassword ? "Hide password" : "Show password"}
               </button>
-            </div>
-
-            <div className="rounded-2xl border border-surface-border bg-surface-soft/70 p-3">
-              <button
-                type="button"
-                onClick={() => setShowCustomPrompt((v) => !v)}
-                aria-expanded={showCustomPrompt}
-                className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[0.875rem] font-bold text-ink-primary cursor-pointer"
-              >
-                <span>Custom question & icon (optional)</span>
-                <span aria-hidden="true" className="text-violet-deep">
-                  {showCustomPrompt ? "−" : "+"}
-                </span>
-              </button>
-              {showCustomPrompt ? (
-                <div className="mt-3 space-y-4">
-                  <FieldTextarea
-                    id="signup-prompt"
-                    label="Your question"
-                    rows={2}
-                    maxLength={140}
-                    value={customPrompt}
-                    onChange={(e) => {
-                      setCustomPrompt(e.target.value);
-                      clearFieldError("prompt");
-                    }}
-                    currentLength={customPrompt.length}
-                    placeholder="Send me something honest, funny, or random."
-                    error={fieldErrors.prompt}
-                  />
-                  <PromptPicker
-                    selectedIcon={promptIcon}
-                    onSelectIcon={setPromptIcon}
-                    disabled={submitting}
-                  />
-                </div>
-              ) : null}
             </div>
 
             <div>
@@ -475,7 +439,7 @@ export function AuthCard() {
             ) : null}
 
             <Button type="submit" variant="primary" fullWidth disabled={submitting}>
-              {submitting ? "Creating link..." : "Create my link"}
+              {submitting ? "Creating link..." : "Next: set question & icon →"}
             </Button>
           </form>
         </>
