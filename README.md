@@ -1,6 +1,10 @@
 # QNA
 
-Mobile-first anonymous Q&A web app built with **Next.js 16**, **Tailwind CSS v4**, **Supabase** (Auth + Postgres with RLS), and **Vercel**.
+Mobile-first anonymous Q&A web app built with **Next.js 16**, **Tailwind CSS v4**, **Supabase** (Auth + Postgres with RLS + Storage), and **Vercel**.
+
+- **Live app (Vercel):** https://qna-rho-azure.vercel.app
+- **GitHub repo:** https://github.com/Ankityadav071/qna
+- **GitHub Pages (redirect):** https://ankityadav071.github.io/qna/
 
 ## Screens & routes
 
