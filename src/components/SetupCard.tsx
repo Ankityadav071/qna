@@ -35,8 +35,26 @@ export function SetupCard({
   const [promptImageUrl, setPromptImageUrl] = useState<string | null>(
     initialPromptImageUrl ?? null
   );
+  const [swapTick, setSwapTick] = useState(0);
+  const [badgeTick, setBadgeTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  function handleRandomize() {
+    setPrompt((curr) => pickRandomPrompt(curr));
+    setSwapTick((t) => t + 1);
+    setError("");
+  }
+
+  function handleIconChange(icon: PromptIconId) {
+    setPromptIcon(icon);
+    setBadgeTick((t) => t + 1);
+  }
+
+  function handleImageChange(url: string | null) {
+    setPromptImageUrl(url);
+    setBadgeTick((t) => t + 1);
+  }
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -79,11 +97,17 @@ export function SetupCard({
 
   return (
     <Card as="section" padding="lg" className="animate-hero-rise">
-      <div className="text-center">
-        <p className="inline-flex items-center rounded-full bg-surface-soft px-3 py-1 text-[0.75rem] font-extrabold text-violet-deep">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="text-[0.75rem] font-extrabold text-violet-deep">
           Step 2 of 2 · @{username}
         </p>
-        <h1 className="mt-2.5 text-section text-ink-primary">
+        <div className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-soft" aria-hidden="true">
+          <div className="h-full w-full rounded-full bg-coral-brand" />
+        </div>
+      </div>
+
+      <div className="text-center">
+        <h1 className="text-section text-ink-primary">
           Set your question & icon
         </h1>
         <p className="mt-1.5 text-[0.9375rem] text-ink-secondary">
@@ -91,19 +115,26 @@ export function SetupCard({
         </p>
       </div>
 
-      {/* Live preview of how friends see the header on /username */}
-      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-surface-border bg-surface-soft/80 p-3.5 text-left">
-        <PromptBadge
-          icon={promptIcon}
-          imageUrl={promptImageUrl}
-          size="lg"
-          alt="Preview of your question icon"
-        />
-        <div className="min-w-0 flex-1">
+      {/* Live preview with swap and icon-pop micro-interactions */}
+      <div className="hover-lift mt-5 flex items-start gap-3 rounded-2xl border border-surface-border-strong/50 bg-surface-soft/85 p-3.5 text-left">
+        <div key={`badge-${badgeTick}`} className={badgeTick > 0 ? "animate-vote-pop" : ""}>
+          <PromptBadge
+            icon={promptIcon}
+            imageUrl={promptImageUrl}
+            size="lg"
+            alt="Preview of your question icon"
+          />
+        </div>
+        <div className="min-w-0 flex-1 overflow-hidden">
           <p className="text-[0.75rem] font-extrabold text-violet-deep">
             @{username}
           </p>
-          <p className="mt-0.5 text-[1rem] leading-[1.3] font-extrabold text-ink-primary">
+          <p
+            key={`q-${swapTick}`}
+            className={`mt-0.5 text-[1rem] leading-[1.3] font-extrabold text-ink-primary ${
+              swapTick > 0 ? "animate-question-swap" : ""
+            }`}
+          >
             {prompt.trim() || "Your question shows up right here."}
           </p>
         </div>
@@ -128,23 +159,35 @@ export function SetupCard({
 
         <Button
           type="button"
+          id="setup-random-btn"
           variant="secondary"
           size="md"
           fullWidth
-          onClick={() => {
-            setPrompt(pickRandomPrompt(prompt));
-            setError("");
-          }}
+          onClick={handleRandomize}
           disabled={saving}
         >
-          Try a random question
+          <svg
+            key={`spin-${swapTick}`}
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className={swapTick > 0 ? "animate-spin-once" : ""}
+          >
+            <path
+              d="M12 3L14.2 8.8L20 11L14.2 13.2L12 19L9.8 13.2L4 11L9.8 8.8L12 3Z"
+              fill="currentColor"
+            />
+          </svg>
+          <span>Change question</span>
         </Button>
 
         <PromptPicker
           selectedIcon={promptIcon}
-          onSelectIcon={setPromptIcon}
+          onSelectIcon={handleIconChange}
           imageUrl={promptImageUrl}
-          onChangeImageUrl={setPromptImageUrl}
+          onChangeImageUrl={handleImageChange}
           userId={userId}
           disabled={saving}
         />

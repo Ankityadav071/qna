@@ -46,6 +46,7 @@ export async function updateSession(request: NextRequest) {
     (path.startsWith("/setup") ||
       path.startsWith("/my-link") ||
       path.startsWith("/inbox") ||
+      path.startsWith("/games") ||
       path.startsWith("/settings"))
   ) {
     const loginUrl = request.nextUrl.clone();

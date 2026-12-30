@@ -27,6 +27,7 @@ export function SendMessageCard({
   const [submitting, setSubmitting] = useState(false);
   const [flying, setFlying] = useState(false);
   const [sent, setSent] = useState(false);
+  const [spinTick, setSpinTick] = useState(0);
   const [error, setError] = useState("");
   const timerRef = useRef<number | null>(null);
 
@@ -121,6 +122,7 @@ export function SendMessageCard({
   function handleRandomPrompt() {
     setError("");
     setText(pickRandomPrompt(text));
+    setSpinTick((t) => t + 1);
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -219,7 +221,15 @@ export function SendMessageCard({
             onClick={handleRandomPrompt}
             disabled={submitting}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <svg
+              key={`spin-${spinTick}`}
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className={spinTick > 0 ? "animate-spin-once" : ""}
+            >
               <path
                 d="M12 3L14.2 8.8L20 11L14.2 13.2L12 19L9.8 13.2L4 11L9.8 8.8L12 3Z"
                 fill="currentColor"

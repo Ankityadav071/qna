@@ -1,0 +1,102 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { AppTabs } from "@/components/AppTabs";
+import { BrandMark } from "@/components/BrandMark";
+import { Card } from "@/components/Card";
+import { LegalFooter } from "@/components/LegalFooter";
+import { MovieGamesHub, type OwnedMovieGame } from "@/components/MovieGamesHub";
+import { BRAND_NAME } from "@/lib/brand";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: `Movie Games — ${BRAND_NAME}`,
+  description: "Create optional TMDB movie voting polls and share them on Instagram Stories.",
+};
+
+async function GamesLoader() {
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+
+  if (!userId) {
+    redirect("/signup?mode=login");
+  }
+
+  const [{ data: profile }, { count: unreadCount }, { data: games }] = await Promise.all([
+    supabase.from("users").select("username").eq("id", userId).maybeSingle(),
+    supabase
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("hidden", false)
+      .eq("read", false),
+    supabase
+      .from("movie_games")
+      .select("id, slug, title, status, created_at, movie_game_options(id, title, year, poster_path, position, vote_count)")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
+
+  if (!profile) {
+    redirect("/signup?mode=login");
+  }
+
+  const formatted: OwnedMovieGame[] = (games || []).map((g) => ({
+    id: g.id,
+    slug: g.slug,
+    title: g.title,
+    status: g.status as "active" | "closed",
+    created_at: g.created_at,
+    options: Array.isArray(g.movie_game_options)
+      ? [...g.movie_game_options].sort((a, b) => a.position - b.position)
+      : [],
+  }));
+
+  return (
+    <>
+      <AppTabs active="games" unreadCount={unreadCount ?? 0} />
+      <MovieGamesHub
+        userId={userId}
+        username={profile.username}
+        initialGames={formatted}
+      />
+    </>
+  );
+}
+
+export default function GamesPage() {
+  return (
+    <div className="app-shell mx-auto flex w-full max-w-[392px] flex-1 flex-col gap-4">
+      <header className="flex items-center justify-center pt-1">
+        <Link
+          href="/games"
+          className="on-gradient-focus inline-flex items-center rounded-full px-2 py-1"
+          aria-label={`${BRAND_NAME} games`}
+        >
+          <BrandMark tone="light" size="md" />
+        </Link>
+      </header>
+
+      <main className="flex flex-1 flex-col gap-4 pb-2">
+        <Suspense
+          fallback={
+            <>
+              <AppTabs active="games" />
+              <Card padding="lg" className="text-center">
+                <p className="text-[0.9375rem] font-semibold text-ink-secondary">
+                  Loading games…
+                </p>
+              </Card>
+            </>
+          }
+        >
+          <GamesLoader />
+        </Suspense>
+      </main>
+
+      <LegalFooter />
+    </div>
+  );
+}

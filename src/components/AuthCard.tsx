@@ -303,10 +303,15 @@ export function AuthCard() {
 
       {mode === "signup" ? (
         <>
-          <p className="text-[0.75rem] font-extrabold text-violet-deep">
-            Step 1 of 2
-          </p>
-          <h1 className="mt-0.5 text-section text-ink-primary">Claim your link</h1>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <p className="text-[0.75rem] font-extrabold text-violet-deep">
+              Step 1 of 2
+            </p>
+            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-soft" aria-hidden="true">
+              <div className="h-full w-1/2 rounded-full bg-violet-brand transition-transform duration-300" />
+            </div>
+          </div>
+          <h1 className="text-section text-ink-primary">Claim your link</h1>
           <p className="mt-1.5 text-[0.9375rem] text-ink-secondary">
             Pick your handle first. You’ll set your custom question and icon on the next step.
           </p>
