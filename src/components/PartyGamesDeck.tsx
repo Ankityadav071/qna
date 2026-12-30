@@ -251,7 +251,7 @@ export function PartyGamesDeck({
             size="md"
             onClick={() => setStoryText(currentPrompt)}
           >
-            Sticker
+            Story card
           </Button>
           <Button
             type="button"

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { PromptBadge } from "@/components/PromptBadge";
+import { BRAND_NAME } from "@/lib/brand";
 import {
   getStoryTheme,
   renderStoryCardBlob,
@@ -16,7 +18,7 @@ interface StoryCardModalProps {
   username: string;
   /** Main text: prompt for share, anonymous message for reply */
   text: string;
-  /** Original question shown at top of the two-tone card when replying */
+  /** Optional original question shown cleanly inside the card when replying */
   questionText?: string;
   promptIcon?: string | null;
   promptImageUrl?: string | null;
@@ -30,6 +32,7 @@ export function StoryCardModal({
   username,
   text,
   questionText,
+  promptIcon,
   promptImageUrl,
   onClose,
   onExported,
@@ -37,7 +40,11 @@ export function StoryCardModal({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const bgFileRef = useRef<HTMLInputElement | null>(null);
-  const dragStateRef = useRef<{ active: boolean; offsetX: number; offsetY: number }>({
+  const dragStateRef = useRef<{
+    active: boolean;
+    offsetX: number;
+    offsetY: number;
+  }>({
     active: false,
     offsetX: 0,
     offsetY: 0,
@@ -45,12 +52,12 @@ export function StoryCardModal({
 
   const [theme, setTheme] = useState<StoryThemeId>("sunset");
   const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
-  const [bgDim, setBgDim] = useState(0.18);
-  const [transparentBg, setTransparentBg] = useState(false);
+  const [bgDim, setBgDim] = useState(0.22);
 
+  // Draggable position inside the 9:16 story canvas
   const [posX, setPosX] = useState(0.5);
-  const [posY, setPosY] = useState(0.36);
-  const [cardScale, setCardScale] = useState(0.96);
+  const [posY, setPosY] = useState(0.47);
+  const [cardScale, setCardScale] = useState(1);
 
   const [includeReplyBox, setIncludeReplyBox] = useState(false);
   const [replyText, setReplyText] = useState("");
@@ -59,8 +66,7 @@ export function StoryCardModal({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
 
-  const editableQuestion = questionOverride ?? (questionText || text);
-  const setEditableQuestion = (val: string) => setQuestionOverride(val);
+  const editableQuestion = questionOverride ?? (questionText || "");
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -82,18 +88,12 @@ export function StoryCardModal({
   }, [customBgUrl]);
 
   const activeTheme = getStoryTheme(theme);
+  const isDarkTheme = activeTheme.id === "midnight" || activeTheme.id === "newyear";
   const activeReply = kind === "reply" && includeReplyBox ? replyText.trim() : "";
-  const shownQuestion =
-    kind === "reply"
-      ? editableQuestion.trim() || "Ask me anything!"
-      : text.trim();
-  const shownBottom =
-    kind === "reply" ? text.trim() : "Tap the link to send an anon note ✨";
+  const shownQuestion = kind === "reply" ? editableQuestion.trim() : "";
 
   const filename =
-    transparentBg
-      ? `qna-sticker-${username}.png`
-      : kind === "share"
+    kind === "share"
       ? `qna-story-${username}.png`
       : `qna-reply-${username}.png`;
 
@@ -105,7 +105,6 @@ export function StoryCardModal({
     }
     const url = URL.createObjectURL(file);
     setCustomBgUrl(url);
-    setTransparentBg(false);
     setFeedback("");
     if (bgFileRef.current) bgFileRef.current.value = "";
   }
@@ -127,10 +126,12 @@ export function StoryCardModal({
     if (!dragStateRef.current.active) return;
     const box = previewRef.current?.getBoundingClientRect();
     if (!box) return;
-    const nextX = (e.clientX - box.left) / box.width + dragStateRef.current.offsetX;
-    const nextY = (e.clientY - box.top) / box.height + dragStateRef.current.offsetY;
-    setPosX(Math.max(0.18, Math.min(0.82, nextX)));
-    setPosY(Math.max(0.18, Math.min(0.82, nextY)));
+    const nextX =
+      (e.clientX - box.left) / box.width + dragStateRef.current.offsetX;
+    const nextY =
+      (e.clientY - box.top) / box.height + dragStateRef.current.offsetY;
+    setPosX(Math.max(0.24, Math.min(0.76, nextX)));
+    setPosY(Math.max(0.24, Math.min(0.74, nextY)));
   }
 
   function handlePointerUp() {
@@ -142,13 +143,12 @@ export function StoryCardModal({
       kind,
       username,
       text,
-      questionText: shownQuestion,
+      questionText: shownQuestion || undefined,
       replyText: activeReply,
       theme,
       promptImageUrl,
       backgroundImageUrl: customBgUrl,
       backgroundDim: bgDim,
-      transparentBg,
       posX,
       posY,
       cardScale,
@@ -168,7 +168,7 @@ export function StoryCardModal({
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setFeedback(transparentBg ? "Transparent sticker PNG saved!" : "Story PNG downloaded!");
+      setFeedback("Story PNG downloaded!");
       onExported?.();
     } catch {
       setFeedback("Could not export image in this browser.");
@@ -224,10 +224,10 @@ export function StoryCardModal({
                 id="story-modal-title"
                 className="text-[1.0625rem] font-extrabold text-ink-primary"
               >
-                {kind === "share" ? "Q&A Sticker Story" : "Reply Story Card"}
+                {kind === "share" ? "Story Card" : "Reply Story Card"}
               </h1>
               <p className="text-[0.6875rem] font-semibold text-ink-muted">
-                Drag card to move anywhere
+                Drag the white card to move it anywhere
               </p>
             </div>
             <button
@@ -240,24 +240,18 @@ export function StoryCardModal({
             </button>
           </div>
 
-          {/* Interactive draggable 9:16 Story Preview */}
+          {/* Classic vibrant 9:16 Story Preview with draggable QNA card */}
           <div
             ref={previewRef}
-            className="relative mx-auto mt-2.5 aspect-[9/16] w-[208px] overflow-hidden rounded-[20px] border border-surface-border shadow-[var(--shadow-note)] select-none"
+            className="relative mx-auto mt-3 aspect-[9/16] w-[206px] overflow-hidden rounded-[20px] border border-surface-border shadow-[var(--shadow-note)] select-none"
             style={
-              transparentBg
-                ? {
-                    backgroundImage:
-                      "repeating-conic-gradient(#e5e7eb 0% 25%, #ffffff 0% 50%)",
-                    backgroundSize: "14px 14px",
-                  }
-                : customBgUrl
+              customBgUrl
                 ? { backgroundColor: "#111" }
                 : { background: activeTheme.previewCss }
             }
-            aria-label="Interactive story card preview — drag the Q&A card to reposition it"
+            aria-label="Live preview of 1080 by 1920 story card — drag the card to reposition it"
           >
-            {!transparentBg && customBgUrl ? (
+            {customBgUrl ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -272,7 +266,19 @@ export function StoryCardModal({
               </>
             ) : null}
 
-            {/* Draggable two-tone Q&A Sticker */}
+            {/* Classic top brand pill */}
+            <div className="pointer-events-none absolute inset-x-0 top-3.5 flex justify-center">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[0.625rem] font-extrabold text-ink-primary shadow-sm">
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ backgroundColor: activeTheme.badgeColor }}
+                  aria-hidden="true"
+                />
+                <span>{BRAND_NAME}</span>
+              </div>
+            </div>
+
+            {/* Draggable classic white QNA card (+ optional dark reply bubble) */}
             <div
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
@@ -284,206 +290,115 @@ export function StoryCardModal({
                 transform: `translate(-50%, -50%) scale(${cardScale})`,
                 touchAction: "none",
               }}
-              className="absolute w-[148px] cursor-grab active:cursor-grabbing"
+              className="absolute flex w-[172px] cursor-grab flex-col items-center gap-1.5 active:cursor-grabbing"
             >
-              <div className="overflow-hidden rounded-[11px] shadow-lg">
-                {/* Top Question Box */}
-                <div
-                  className="relative px-2.5 py-2.5 text-center"
-                  style={{
-                    backgroundColor: activeTheme.stickerTopBg,
-                    color: activeTheme.stickerTopInk,
-                  }}
+              <div className="flex w-full flex-col items-center gap-1 rounded-2xl bg-white px-3 py-3 text-center shadow-md">
+                {kind === "share" ? (
+                  <PromptBadge
+                    icon={promptIcon}
+                    imageUrl={promptImageUrl}
+                    size="sm"
+                  />
+                ) : null}
+                <p
+                  className="text-[0.5625rem] font-extrabold"
+                  style={{ color: activeTheme.badgeColor }}
                 >
-                  <span
-                    className="absolute top-1 left-1.5 h-1.5 w-1.5 rounded-[2px] bg-violet-brand/35"
-                    aria-hidden="true"
-                  />
-                  <span
-                    className="absolute top-1.5 right-2 h-1.5 w-1.5 rounded-[2px] bg-coral-brand/45"
-                    aria-hidden="true"
-                  />
-                  <p className="line-clamp-3 text-[0.5625rem] leading-[1.22] font-extrabold">
+                  {kind === "share" ? `@${username}` : `anon for @${username}`}
+                </p>
+                {kind === "reply" && shownQuestion ? (
+                  <p className="line-clamp-2 w-full border-b border-surface-border pb-1 text-[0.5rem] leading-[1.2] font-bold text-ink-secondary">
                     {shownQuestion}
                   </p>
-                </div>
-                {/* Bottom Reply / Prompt Box */}
+                ) : null}
+                <p className="line-clamp-4 text-[0.6875rem] leading-[1.28] font-extrabold text-ink-primary">
+                  {text}
+                </p>
+                {kind === "share" ? (
+                  <p className="mt-0.5 w-full border-t border-surface-border pt-1 text-[0.4375rem] font-bold text-ink-muted">
+                    Anonymous · No account needed
+                  </p>
+                ) : null}
+              </div>
+
+              {kind === "reply" && includeReplyBox && activeReply ? (
+                <>
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: activeTheme.replyBg }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="w-full rounded-2xl px-3 py-2 text-center shadow-md"
+                    style={{
+                      backgroundColor: activeTheme.replyBg,
+                      color: activeTheme.replyInk,
+                    }}
+                  >
+                    <p
+                      className="text-[0.5rem] font-extrabold"
+                      style={{
+                        color:
+                          activeTheme.id === "midnight"
+                            ? activeTheme.badgeColor
+                            : activeTheme.id === "newyear"
+                            ? "#181126"
+                            : "#FFB443",
+                      }}
+                    >
+                      @{username} replies
+                    </p>
+                    <p className="mt-0.5 line-clamp-3 text-[0.5625rem] leading-[1.25] font-bold">
+                      {activeReply}
+                    </p>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            {/* Bottom link guide & footer */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 space-y-1.5 px-3 text-center">
+              {kind === "share" ? (
                 <div
-                  className="px-2.5 py-2.5 text-center"
+                  className="mx-auto w-[86%] rounded-full border border-dashed px-2 py-1 text-[0.5rem] font-extrabold"
                   style={{
-                    backgroundColor: activeTheme.stickerBottomBg,
-                    color: activeTheme.stickerBottomInk,
+                    backgroundColor: activeTheme.guideBg,
+                    borderColor: activeTheme.guideBorder,
+                    color: customBgUrl || isDarkTheme ? "#FFFFFF" : "#181126",
                   }}
                 >
-                  <p className="line-clamp-4 text-[0.5rem] leading-[1.25] font-bold">
-                    {shownBottom}
-                  </p>
+                  Link sticker here
                 </div>
-              </div>
-
-              {activeReply ? (
-                <div className="mt-1 rounded-[9px] bg-white px-2 py-1.5 text-center shadow">
-                  <p
-                    className="text-[0.375rem] font-extrabold"
-                    style={{ color: activeTheme.badgeColor }}
-                  >
-                    @{username}
-                  </p>
-                  <p className="line-clamp-3 text-[0.4375rem] leading-[1.2] font-bold text-ink-primary">
-                    {activeReply}
-                  </p>
-                </div>
+              ) : !activeReply ? (
+                <p
+                  className="text-[0.5rem] font-extrabold"
+                  style={{
+                    color: customBgUrl
+                      ? "rgba(255,255,255,0.9)"
+                      : activeTheme.footerInk,
+                  }}
+                >
+                  Reply right below
+                </p>
               ) : null}
-            </div>
-
-            {!transparentBg ? (
-              <p className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-[0.4375rem] font-bold text-white/85 drop-shadow">
-                @{username} · QNA
-              </p>
-            ) : null}
-          </div>
-
-          {/* Position & Scale controls */}
-          <div className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft p-2.5 text-left">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[0.75rem] font-extrabold text-ink-primary">
-                Card position
-              </span>
-              <div className="flex gap-1">
-                {[
-                  { label: "Top", x: 0.5, y: 0.27 },
-                  { label: "Left", x: 0.36, y: 0.28 },
-                  { label: "Mid", x: 0.5, y: 0.5 },
-                  { label: "Low", x: 0.5, y: 0.72 },
-                ].map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => {
-                      setPosX(preset.x);
-                      setPosY(preset.y);
-                    }}
-                    className="min-h-7 rounded-full bg-white px-2 text-[0.6875rem] font-bold text-ink-secondary hover:text-ink-primary cursor-pointer"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <label className="mt-2 flex items-center gap-2 text-[0.75rem] font-bold text-ink-secondary">
-              <span>Size</span>
-              <input
-                type="range"
-                min={0.75}
-                max={1.2}
-                step={0.05}
-                value={cardScale}
-                onChange={(e) => setCardScale(Number(e.target.value))}
-                className="flex-1 accent-violet-brand"
-              />
-              <span className="w-9 text-right text-ink-primary">
-                {Math.round(cardScale * 100)}%
-              </span>
-            </label>
-          </div>
-
-          {/* Custom background photo or transparent sticker */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-surface-border bg-surface-soft p-2.5">
-            <input
-              ref={bgFileRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={handleBgFileChange}
-              className="sr-only"
-            />
-            <button
-              type="button"
-              onClick={() => bgFileRef.current?.click()}
-              className="press-tactile inline-flex min-h-9 items-center gap-1 rounded-full bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep shadow-xs cursor-pointer"
-            >
-              {customBgUrl ? "Change photo" : "+ Add photo bg"}
-            </button>
-            {customBgUrl ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (customBgUrl.startsWith("blob:")) URL.revokeObjectURL(customBgUrl);
-                  setCustomBgUrl(null);
+              <p
+                className="text-[0.5rem] font-bold"
+                style={{
+                  color: customBgUrl
+                    ? "rgba(255,255,255,0.88)"
+                    : activeTheme.footerInk,
                 }}
-                className="min-h-9 px-2 text-[0.75rem] font-bold text-danger cursor-pointer"
               >
-                Remove
-              </button>
-            ) : null}
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
-              <input
-                type="checkbox"
-                checked={transparentBg}
-                onChange={(e) => setTransparentBg(e.target.checked)}
-                className="h-4 w-4 accent-violet-brand"
-              />
-              <span>Transparent sticker</span>
-            </label>
-            {customBgUrl && !transparentBg ? (
-              <label className="mt-1 flex w-full items-center gap-2 text-[0.6875rem] font-bold text-ink-secondary">
-                <span>Dim</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.55}
-                  step={0.05}
-                  value={bgDim}
-                  onChange={(e) => setBgDim(Number(e.target.value))}
-                  className="flex-1 accent-violet-brand"
-                />
-              </label>
-            ) : null}
-          </div>
-
-          {/* Question & Reply editor during reply mode */}
-          {kind === "reply" ? (
-            <div className="mt-2 rounded-2xl border border-surface-border bg-surface-soft p-2.5 text-left space-y-2">
-              <div>
-                <label className="text-[0.75rem] font-extrabold text-ink-primary">
-                  Question shown on card
-                </label>
-                <input
-                  type="text"
-                  maxLength={140}
-                  value={editableQuestion}
-                  onChange={(e) => setEditableQuestion(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-bold text-ink-primary focus:border-violet-brand focus:outline-none"
-                />
-              </div>
-              <label className="flex cursor-pointer items-center justify-between gap-2">
-                <span className="text-[0.75rem] font-extrabold text-ink-primary">
-                  Add my reply box below
-                </span>
-                <input
-                  type="checkbox"
-                  checked={includeReplyBox}
-                  onChange={(e) => setIncludeReplyBox(e.target.checked)}
-                  className="h-4 w-4 accent-violet-brand"
-                />
-              </label>
-              {includeReplyBox ? (
-                <textarea
-                  rows={2}
-                  maxLength={180}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Write your reply..."
-                  className="w-full resize-none rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary focus:border-violet-brand focus:outline-none"
-                />
-              ) : null}
+                18+ · {BRAND_NAME}
+              </p>
             </div>
-          ) : null}
+          </div>
 
           {/* Theme pills */}
           <div
-            className="mt-2.5 flex flex-wrap items-center justify-center gap-1"
+            className="mt-3 flex flex-wrap items-center justify-center gap-1"
             role="radiogroup"
-            aria-label="Story card theme"
+            aria-label="Story card background theme"
           >
             {STORY_THEMES.map((item) => {
               const selected = theme === item.id;
@@ -511,6 +426,153 @@ export function StoryCardModal({
             })}
           </div>
 
+          {/* Reply box toggle (only in reply mode) */}
+          {kind === "reply" ? (
+            <div className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft p-2.5 text-left">
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="text-[0.8125rem] font-extrabold text-ink-primary">
+                  Add my reply box
+                </span>
+                <input
+                  type="checkbox"
+                  checked={includeReplyBox}
+                  onChange={(e) => {
+                    setIncludeReplyBox(e.target.checked);
+                    setFeedback("");
+                  }}
+                  className="h-4 w-4 accent-violet-brand"
+                />
+              </label>
+
+              {includeReplyBox ? (
+                <textarea
+                  rows={2}
+                  maxLength={180}
+                  value={replyText}
+                  onChange={(e) => {
+                    setReplyText(e.target.value);
+                    setFeedback("");
+                  }}
+                  placeholder="Write your answer right onto the card..."
+                  aria-label="Your reply to show on the story card"
+                  className="mt-2 w-full resize-none rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] leading-[1.35] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Progressive disclosure for optional fine controls */}
+          <details className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft text-left">
+            <summary className="cursor-pointer list-none px-3 py-2.5 text-[0.75rem] font-extrabold text-ink-primary flex items-center justify-between">
+              <span>Move, resize &amp; photo background</span>
+              <span className="text-ink-muted">▾</span>
+            </summary>
+            <div className="space-y-2.5 border-t border-surface-border px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[0.75rem] font-bold text-ink-secondary">
+                  Quick snap
+                </span>
+                <div className="flex gap-1">
+                  {[
+                    { label: "Top", x: 0.5, y: 0.34 },
+                    { label: "Mid", x: 0.5, y: 0.47 },
+                    { label: "Low", x: 0.5, y: 0.62 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setPosX(preset.x);
+                        setPosY(preset.y);
+                      }}
+                      className="min-h-7 rounded-full bg-white px-2.5 text-[0.6875rem] font-bold text-ink-secondary hover:text-ink-primary cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-[0.75rem] font-bold text-ink-secondary">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={1.15}
+                  step={0.05}
+                  value={cardScale}
+                  onChange={(e) => setCardScale(Number(e.target.value))}
+                  className="flex-1 accent-violet-brand"
+                />
+                <span className="w-9 text-right text-ink-primary">
+                  {Math.round(cardScale * 100)}%
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={bgFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleBgFileChange}
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  onClick={() => bgFileRef.current?.click()}
+                  className="press-tactile inline-flex min-h-8 items-center rounded-full bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep shadow-xs cursor-pointer"
+                >
+                  {customBgUrl ? "Change photo bg" : "+ Use photo bg"}
+                </button>
+                {customBgUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (customBgUrl.startsWith("blob:")) {
+                        URL.revokeObjectURL(customBgUrl);
+                      }
+                      setCustomBgUrl(null);
+                    }}
+                    className="min-h-8 px-2 text-[0.75rem] font-bold text-danger cursor-pointer"
+                  >
+                    Use gradient
+                  </button>
+                ) : null}
+              </div>
+
+              {customBgUrl ? (
+                <label className="flex items-center gap-2 text-[0.6875rem] font-bold text-ink-secondary">
+                  <span>Darken photo</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.55}
+                    step={0.05}
+                    value={bgDim}
+                    onChange={(e) => setBgDim(Number(e.target.value))}
+                    className="flex-1 accent-violet-brand"
+                  />
+                </label>
+              ) : null}
+
+              {kind === "reply" ? (
+                <div>
+                  <label className="text-[0.6875rem] font-bold text-ink-secondary">
+                    Question shown on card (optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={editableQuestion}
+                    onChange={(e) => setQuestionOverride(e.target.value)}
+                    placeholder="Leave blank to hide question"
+                    className="mt-1 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary focus:border-violet-brand focus:outline-none"
+                  />
+                </div>
+              ) : null}
+            </div>
+          </details>
+
           <div className="mt-3 flex flex-col gap-2">
             {canTryShare ? (
               <Button
@@ -532,11 +594,7 @@ export function StoryCardModal({
               onClick={handleDownload}
               disabled={busy}
             >
-              {busy
-                ? "Exporting..."
-                : transparentBg
-                ? "Download Transparent Sticker"
-                : "Download Story PNG (1080×1920)"}
+              {busy ? "Exporting..." : "Download PNG (1080×1920)"}
             </Button>
           </div>
 

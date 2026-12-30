@@ -91,6 +91,9 @@ export function MovieGamesHub({
     getServerOrigin
   );
   const [games, setGames] = useState<OwnedMovieGame[]>(initialGames);
+  const [activeView, setActiveView] = useState<"polls" | "create">(
+    initialGames.length === 0 ? "create" : "polls"
+  );
 
   // Create form state
   const [mode, setMode] = useState<"poll" | "battle">("poll");
@@ -395,9 +398,10 @@ export function MovieGamesHub({
       setTitle(mode === "battle" ? "Vote OUT the weakest movie!" : getGameCategory(category).defaultTitle);
       setStatus(
         mode === "battle"
-          ? "Elimination Battle live! Share the link and watch Round 1!"
-          : "Poll created! Copy the link or export a Story card."
+          ? "Elimination Battle live! Share the link or Story card below."
+          : "Poll created! Copy the link or export a Story card below."
       );
+      setActiveView("polls");
     } finally {
       setCreating(false);
     }
@@ -578,7 +582,41 @@ export function MovieGamesHub({
         aria-label="Upload custom poster for selected movie"
       />
 
-      {games.length > 0 ? (
+      {/* Simple 2-view switcher so Movies page stays clean */}
+      <div
+        className="grid grid-cols-2 gap-1.5 rounded-full bg-white/95 p-1 shadow-[var(--shadow-note)]"
+        role="tablist"
+        aria-label="Movie polls view"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "polls"}
+          onClick={() => setActiveView("polls")}
+          className={`press-tactile min-h-10 rounded-full text-[0.75rem] font-extrabold cursor-pointer ${
+            activeView === "polls"
+              ? "bg-ink-primary text-white shadow-sm"
+              : "text-ink-secondary hover:text-ink-primary"
+          }`}
+        >
+          My Polls ({games.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "create"}
+          onClick={() => setActiveView("create")}
+          className={`press-tactile min-h-10 rounded-full text-[0.75rem] font-extrabold cursor-pointer ${
+            activeView === "create"
+              ? "bg-violet-brand text-white shadow-sm"
+              : "text-ink-secondary hover:text-ink-primary"
+          }`}
+        >
+          + Create New
+        </button>
+      </div>
+
+      {games.length > 0 && activeView === "polls" ? (
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-2xl bg-white/92 px-3 py-2 text-center shadow-[var(--shadow-note)]">
             <p className="text-[1.125rem] leading-none font-extrabold text-violet-deep">
@@ -601,12 +639,22 @@ export function MovieGamesHub({
         </div>
       ) : null}
 
+      {status && activeView === "polls" ? (
+        <p
+          role="status"
+          className="rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-success"
+        >
+          {status}
+        </p>
+      ) : null}
+
+      {activeView === "create" ? (
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-section text-ink-primary">Movie Games</h1>
+            <h1 className="text-section text-ink-primary">Create Movie Poll</h1>
             <p className="mt-0.5 text-[0.875rem] text-ink-secondary">
-              Pick 2–{MAX_MOVIE_OPTIONS} movies, add custom posters, and share Poster Grid Story cards.
+              Pick format, write a question, and tap 2–{MAX_MOVIE_OPTIONS} movies.
             </p>
           </div>
           <span className="shrink-0 rounded-full bg-surface-soft px-2.5 py-1 text-[0.75rem] font-extrabold text-violet-deep">
@@ -615,10 +663,10 @@ export function MovieGamesHub({
         </div>
 
         <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-3.5" noValidate>
-          {/* Poll vs Elimination Battle mode */}
+          {/* Step 1: Format */}
           <div>
             <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
-              Format
+              1. Pick format
             </span>
             <div className="grid grid-cols-2 gap-1.5 rounded-full bg-surface-soft p-1">
               <button
@@ -660,71 +708,14 @@ export function MovieGamesHub({
             </p>
           </div>
 
-          {/* Round / Poll timer */}
-          <div>
-            <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
-              {mode === "battle" ? "Auto-advance each round" : "Close voting"}
-            </span>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {TIMER_PRESETS.map((preset) => {
-                const active = timerMinutes === preset.minutes;
-                return (
-                  <button
-                    key={preset.minutes}
-                    type="button"
-                    onClick={() => setTimerMinutes(preset.minutes)}
-                    className={`press-tactile shrink-0 min-h-9 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
-                      active
-                        ? "border-violet-brand bg-violet-brand text-white"
-                        : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Game category / mode chips */}
-          <div>
-            <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
-              Category
-            </span>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {GAME_CATEGORIES.map((cat) => {
-                const selected = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setCategory(cat.id);
-                      setTitle(cat.defaultTitle);
-                      setSwapTick((t) => t + 1);
-                    }}
-                    className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
-                      selected
-                        ? "border-ink-primary bg-ink-primary text-white"
-                        : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-                    }`}
-                  >
-                    <span aria-hidden="true">{cat.emoji}</span>
-                    <span>{cat.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Custom vote question + shuffle */}
+          {/* Step 2: Vote question + shuffle */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label
                 htmlFor="game-title"
-                className="text-[0.875rem] font-bold text-ink-primary"
+                className="text-[0.8125rem] font-extrabold text-ink-primary"
               >
-                Vote question
+                2. Vote question
               </label>
               <button
                 type="button"
@@ -752,26 +743,94 @@ export function MovieGamesHub({
             />
           </div>
 
-          <FieldInput
-            id="game-desc"
-            label="Short note (optional)"
-            maxLength={120}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="e.g. Friday night watch party — vote fast!"
-          />
+          {/* Optional settings collapsed by default to reduce clutter */}
+          <details className="rounded-2xl border border-surface-border bg-surface-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-[0.75rem] font-extrabold text-ink-primary">
+              <span>More options (timer, category, results)</span>
+              <span className="text-ink-muted">▾</span>
+            </summary>
+            <div className="space-y-3 border-t border-surface-border px-3 py-3">
+              <div>
+                <span className="mb-1.5 block text-[0.75rem] font-extrabold text-ink-primary">
+                  {mode === "battle" ? "Auto-advance each round" : "Close voting"}
+                </span>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {TIMER_PRESETS.map((preset) => {
+                    const active = timerMinutes === preset.minutes;
+                    return (
+                      <button
+                        key={preset.minutes}
+                        type="button"
+                        onClick={() => setTimerMinutes(preset.minutes)}
+                        className={`press-tactile shrink-0 min-h-8 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                          active
+                            ? "border-violet-brand bg-violet-brand text-white"
+                            : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-surface-border bg-surface-soft px-3 py-2.5">
-            <span className="text-[0.8125rem] font-bold text-ink-primary">
-              Show live results before voting
-            </span>
-            <input
-              type="checkbox"
-              checked={showResultsBeforeVote}
-              onChange={(e) => setShowResultsBeforeVote(e.target.checked)}
-              className="h-4.5 w-4.5 accent-violet-brand"
-            />
-          </label>
+              <div>
+                <span className="mb-1.5 block text-[0.75rem] font-extrabold text-ink-primary">
+                  Category
+                </span>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {GAME_CATEGORIES.map((cat) => {
+                    const selected = category === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setCategory(cat.id);
+                          setTitle(cat.defaultTitle);
+                          setSwapTick((t) => t + 1);
+                        }}
+                        className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                          selected
+                            ? "border-ink-primary bg-ink-primary text-white"
+                            : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
+                        }`}
+                      >
+                        <span aria-hidden="true">{cat.emoji}</span>
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <FieldInput
+                id="game-desc"
+                label="Short note (optional)"
+                maxLength={120}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Friday night watch party — vote fast!"
+              />
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-surface-border bg-white px-3 py-2">
+                <span className="text-[0.75rem] font-bold text-ink-primary">
+                  Show live results before voting
+                </span>
+                <input
+                  type="checkbox"
+                  checked={showResultsBeforeVote}
+                  onChange={(e) => setShowResultsBeforeVote(e.target.checked)}
+                  className="h-4 w-4 accent-violet-brand"
+                />
+              </label>
+            </div>
+          </details>
+
+          <p className="pt-1 text-[0.8125rem] font-extrabold text-ink-primary">
+            3. Add 2–{MAX_MOVIE_OPTIONS} movies
+          </p>
 
           {/* TMDB Trending quick-add strip */}
           {trending.length > 0 ? (
@@ -887,12 +946,14 @@ export function MovieGamesHub({
             ) : null}
           </div>
 
-          {/* Custom movie + custom poster upload */}
-          <div className="rounded-2xl border border-surface-border bg-surface-soft p-3">
-            <p className="text-[0.8125rem] font-extrabold text-ink-primary">
-              Add custom movie &amp; poster
-            </p>
-            <div className="mt-2 grid grid-cols-[1fr_76px] gap-2">
+          {/* Custom movie + custom poster upload (collapsible for simplicity) */}
+          <details className="rounded-2xl border border-surface-border bg-surface-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-[0.75rem] font-extrabold text-ink-primary">
+              <span>+ Add custom movie / upload poster</span>
+              <span className="text-ink-muted">▾</span>
+            </summary>
+            <div className="border-t border-surface-border p-3">
+            <div className="grid grid-cols-[1fr_76px] gap-2">
               <input
                 id="manual-movie"
                 type="text"
@@ -960,6 +1021,7 @@ export function MovieGamesHub({
               </Button>
             </div>
           </div>
+          </details>
 
           {/* Selected movies list with custom poster upload, reorder, remove */}
           {drafts.length > 0 ? (
@@ -1066,12 +1128,27 @@ export function MovieGamesHub({
           </Button>
         </form>
       </Card>
+      ) : null}
 
-      {games.length === 0 ? (
-        <Card as="section" padding="md" className="text-center">
-          <p className="text-[0.9375rem] font-semibold text-ink-secondary">
-            No movie polls yet. Add 2–{MAX_MOVIE_OPTIONS} picks above and share a Poster Grid card on Instagram!
+      {activeView === "polls" ? (games.length === 0 ? (
+        <Card as="section" padding="lg" className="text-center">
+          <p className="text-[1rem] font-extrabold text-ink-primary">
+            No movie polls yet
           </p>
+          <p className="mt-1 text-[0.875rem] text-ink-secondary">
+            Pick 2–{MAX_MOVIE_OPTIONS} movies, share your link, and watch votes roll in live!
+          </p>
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              fullWidth
+              onClick={() => setActiveView("create")}
+            >
+              + Create your first poll
+            </Button>
+          </div>
         </Card>
       ) : (
         <ul className="flex flex-col gap-4" aria-label="Your movie games">
@@ -1407,7 +1484,7 @@ export function MovieGamesHub({
             );
           })}
         </ul>
-      )}
+      )) : null}
 
       <MovieStoryCardModal
         open={storyGame !== null}

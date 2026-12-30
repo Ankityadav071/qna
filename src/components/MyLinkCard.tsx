@@ -297,6 +297,14 @@ export function MyLinkCard({
     <div className="flex flex-col gap-4">
       {/* Main Question Generator Card */}
       <Card as="section" padding="lg" className="animate-hero-rise">
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2 text-[0.6875rem] font-extrabold text-ink-secondary">
+          <span>1. Post question</span>
+          <span aria-hidden="true">→</span>
+          <span>2. Share link / Story</span>
+          <span aria-hidden="true">→</span>
+          <span>3. Read in Inbox</span>
+        </div>
+
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <PromptBadge
@@ -334,33 +342,11 @@ export function MyLinkCard({
         </div>
 
         <h1 className="mt-3 text-section text-ink-primary">
-          Generate a question
+          Ask a question
         </h1>
         <p className="mt-1 text-[0.875rem] text-ink-secondary">
-          Launch multiple live questions — replies in Inbox stay neatly grouped by question.
+          Write your own or tap <strong>Change question</strong>. Friends reply privately without an account.
         </p>
-
-        {/* Mood shuffle chips */}
-        <div
-          className="mt-3 flex flex-wrap gap-1.5"
-          role="group"
-          aria-label="Shuffle by mood"
-        >
-          {PROMPT_MOODS.map((mood) => (
-            <button
-              key={mood.id}
-              type="button"
-              onClick={() => handleShuffle(mood.id)}
-              className={`press-tactile inline-flex min-h-8 items-center rounded-full border px-2.5 text-[0.75rem] font-extrabold cursor-pointer ${
-                activeMood === mood.id
-                  ? "border-violet-brand bg-violet-brand text-white"
-                  : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-              }`}
-            >
-              {mood.label}
-            </button>
-          ))}
-        </div>
 
         <form onSubmit={handleAddQuestion} className="mt-3 flex flex-col gap-3" noValidate>
           <div className="relative">
@@ -384,15 +370,49 @@ export function MyLinkCard({
             </span>
           </div>
 
-          <PromptPicker
-            selectedIcon={draftIcon}
-            onSelectIcon={setDraftIcon}
-            imageUrl={draftImageUrl}
-            onChangeImageUrl={setDraftImageUrl}
-            userId={userId}
-            disabled={saving}
-            compact={true}
-          />
+          <details className="rounded-2xl border border-surface-border bg-surface-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-[0.75rem] font-extrabold text-ink-primary">
+              <span>Mood &amp; custom icon (optional)</span>
+              <span className="text-ink-muted">▾</span>
+            </summary>
+            <div className="space-y-3 border-t border-surface-border px-3 py-3">
+              <div>
+                <p className="mb-1.5 text-[0.6875rem] font-bold text-ink-secondary">
+                  Shuffle by mood
+                </p>
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Shuffle by mood"
+                >
+                  {PROMPT_MOODS.map((mood) => (
+                    <button
+                      key={mood.id}
+                      type="button"
+                      onClick={() => handleShuffle(mood.id)}
+                      className={`press-tactile inline-flex min-h-8 items-center rounded-full border px-2.5 text-[0.75rem] font-extrabold cursor-pointer ${
+                        activeMood === mood.id
+                          ? "border-violet-brand bg-violet-brand text-white"
+                          : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
+                      }`}
+                    >
+                      {mood.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <PromptPicker
+                selectedIcon={draftIcon}
+                onSelectIcon={setDraftIcon}
+                imageUrl={draftImageUrl}
+                onChangeImageUrl={setDraftImageUrl}
+                userId={userId}
+                disabled={saving}
+                compact={true}
+              />
+            </div>
+          </details>
 
           {error ? (
             <p role="alert" className="text-[0.8125rem] font-semibold text-danger">
@@ -423,7 +443,7 @@ export function MyLinkCard({
                 })
               }
             >
-              Story sticker
+              Story card
             </Button>
             <Button type="submit" variant="primary" size="md" disabled={saving}>
               {saving ? "Posting..." : "Post question"}

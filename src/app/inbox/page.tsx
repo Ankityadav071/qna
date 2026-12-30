@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: `Inbox — ${BRAND_NAME}`,
-  description: "Read replies separated by question, reply as a story sticker, delete, report, or block.",
+  description: "Read replies separated by question, reply as a story card, delete, report, or block.",
 };
 
 async function InboxLoader() {

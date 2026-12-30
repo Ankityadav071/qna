@@ -389,7 +389,7 @@ export function InboxList({
                     </time>
                   </div>
 
-                  {/* Two-tone preview showing which question this reply belongs to */}
+                  {/* Clean question label showing which question this reply belongs to */}
                   <div className="mt-2.5 overflow-hidden rounded-2xl border border-surface-border">
                     <div className="bg-surface-soft px-3.5 py-2 text-[0.75rem] font-extrabold text-violet-deep">
                       Q: {qLabel}

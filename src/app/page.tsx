@@ -62,7 +62,7 @@ export default function Home() {
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Included features">
-            {["Q&A Stickers", "Movie Battles", "Party Games", "2026 Tier Lists"].map(
+            {["Q&A Story Cards", "Movie Battles", "Party Games", "2026 Tier Lists"].map(
               (feat) => (
                 <span
                   key={feat}

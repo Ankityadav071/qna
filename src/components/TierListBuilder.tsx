@@ -613,6 +613,14 @@ export function TierListBuilder({
 
       {/* List switcher & Live sync status */}
       <Card as="section" padding="md" className="animate-hero-rise">
+        <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2 text-[0.6875rem] font-extrabold text-ink-secondary">
+          <span>1. Add movies</span>
+          <span aria-hidden="true">→</span>
+          <span>2. Drag / tap to rank</span>
+          <span aria-hidden="true">→</span>
+          <span>3. Auto-saves</span>
+        </div>
+
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-soft px-2.5 py-1 text-[0.6875rem] font-extrabold text-violet-deep">
             {syncState === "saving"
@@ -661,68 +669,73 @@ export function TierListBuilder({
           aria-label="Tier list title"
           className="mt-3 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
         />
-        <input
-          type="text"
-          maxLength={120}
-          value={subtitle}
-          onChange={(e) => {
-            setSubtitle(e.target.value);
-            markDirty();
-          }}
-          placeholder="Optional subtitle (e.g. Top watches of 2026)"
-          aria-label="Tier list subtitle"
-          className="mt-2 w-full rounded-xl border border-surface-border bg-surface-soft px-3 py-1.5 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
-        />
-
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
+        <details className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
+            <span>
+              List options · {countTierMovies(tiers, unranked)} movies
+            </span>
+            <span className="text-ink-muted">▾</span>
+          </summary>
+          <div className="space-y-2.5 border-t border-surface-border px-3 py-2.5">
             <input
-              type="checkbox"
-              checked={isPublic}
+              type="text"
+              maxLength={120}
+              value={subtitle}
               onChange={(e) => {
-                setIsPublic(e.target.checked);
+                setSubtitle(e.target.value);
                 markDirty();
               }}
-              className="h-4 w-4 accent-violet-brand"
+              placeholder="Optional subtitle (e.g. Top watches of 2026)"
+              aria-label="Tier list subtitle"
+              className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
             />
-            <span>Public share link</span>
-          </label>
-          <span className="text-[0.75rem] font-bold text-ink-muted">
-            {countTierMovies(tiers, unranked)} movies
-          </span>
-        </div>
 
-        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Tier list theme">
-          <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
-            Theme:
-          </span>
-          {STORY_THEMES.map((item) => {
-            const active = theme === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setTheme(item.id);
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => {
+                  setIsPublic(e.target.checked);
                   markDirty();
                 }}
-                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
-                  active
-                    ? "border-ink-primary bg-ink-primary text-white"
-                    : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-3 w-3 rounded-full"
-                  style={{ background: item.previewCss }}
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+                className="h-4 w-4 accent-violet-brand"
+              />
+              <span>Public share link</span>
+            </label>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Tier list theme">
+              <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
+                Theme:
+              </span>
+              {STORY_THEMES.map((item) => {
+                const active = theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setTheme(item.id);
+                      markDirty();
+                    }}
+                    className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                      active
+                        ? "border-ink-primary bg-ink-primary text-white"
+                        : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-3 w-3 rounded-full"
+                      style={{ background: item.previewCss }}
+                    />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </details>
 
         {/* Interactive Tier Board */}
         <div className="mt-3 flex items-center justify-between gap-2">
