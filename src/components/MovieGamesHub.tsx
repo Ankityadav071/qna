@@ -12,7 +12,6 @@ import {
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
   formatCountdown,
-  GAME_CATEGORIES,
   getGameCategory,
   getPosterDisplayUrl,
   MAX_MOVIE_OPTIONS,
@@ -20,6 +19,7 @@ import {
   pickMovieQuestion,
   resizeMoviePoster,
   TIMER_PRESETS,
+  TOPIC_CATEGORIES,
   type GameCategoryId,
   type RoundHistoryEntry,
 } from "@/lib/movie-games";
@@ -536,17 +536,23 @@ export function MovieGamesHub({
   }
 
   async function handleToggleStatus(game: OwnedMovieGame) {
+    const prevStatus = game.status;
     const nextStatus = game.status === "active" ? "closed" : "active";
+    setGames((prev) =>
+      prev.map((g) => (g.id === game.id ? { ...g, status: nextStatus } : g))
+    );
+    setStatus(nextStatus === "closed" ? "Poll paused." : "Poll reopened!");
     const supabase = createClient();
     const { error: upErr } = await supabase
       .from("movie_games")
       .update({ status: nextStatus })
       .eq("id", game.id);
-    if (!upErr) {
+    if (upErr) {
       setGames((prev) =>
-        prev.map((g) => (g.id === game.id ? { ...g, status: nextStatus } : g))
+        prev.map((g) => (g.id === game.id ? { ...g, status: prevStatus } : g))
       );
-      setStatus(nextStatus === "closed" ? "Poll closed." : "Poll reopened!");
+      setStatus("");
+      setError("Could not update poll status.");
     }
   }
 
@@ -777,10 +783,10 @@ export function MovieGamesHub({
 
               <div>
                 <span className="mb-1.5 block text-[0.75rem] font-extrabold text-ink-primary">
-                  Category
+                  Topic tag (optional)
                 </span>
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {GAME_CATEGORIES.map((cat) => {
+                  {TOPIC_CATEGORIES.map((cat) => {
                     const selected = category === cat.id;
                     return (
                       <button
@@ -788,8 +794,6 @@ export function MovieGamesHub({
                         type="button"
                         onClick={() => {
                           setCategory(cat.id);
-                          setTitle(cat.defaultTitle);
-                          setSwapTick((t) => t + 1);
                         }}
                         className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
                           selected
@@ -1193,6 +1197,26 @@ export function MovieGamesHub({
                       <h2 className="mt-0.5 text-[1.125rem] font-extrabold text-ink-primary">
                         {game.title}
                       </h2>
+                      <p className="mt-0.5 text-[0.75rem] font-bold text-ink-secondary">
+                        {(() => {
+                          const winner = game.options.find(
+                            (o) => game.winner_option_id && o.id === game.winner_option_id
+                          );
+                          const leader =
+                            winner ||
+                            game.options.find(
+                              (o) =>
+                                !o.eliminated_in_round &&
+                                maxVotes > 0 &&
+                                o.vote_count === maxVotes
+                            );
+                          if (!leader) return "Report: waiting for first vote";
+                          if (winner) return `🏆 Winner: ${winner.title} (${winner.vote_count})`;
+                          return isBattle
+                            ? `⚠️ Most voted out: ${leader.title} (${leader.vote_count})`
+                            : `★ Leading: ${leader.title} (${leader.vote_count})`;
+                        })()}
+                      </p>
                       {game.description ? (
                         <p className="mt-0.5 text-[0.8125rem] text-ink-secondary">
                           {game.description}
@@ -1225,7 +1249,7 @@ export function MovieGamesHub({
                         className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-medium text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
                       />
                       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                        {GAME_CATEGORIES.map((c) => (
+                        {TOPIC_CATEGORIES.map((c) => (
                           <button
                             key={`edit-cat-${c.id}`}
                             type="button"
@@ -1416,10 +1440,10 @@ export function MovieGamesHub({
                       }
                     >
                       {game.status === "closed"
-                        ? "Winner Story card"
+                        ? "🏆 Winner Story card"
                         : isBattle
-                        ? "Round / Grid / Winner card"
-                        : "Story card (Grid / VS / List / Winner)"}
+                        ? "Share Round Story card"
+                        : "Share Story card"}
                     </Button>
                     <div className="grid grid-cols-2 gap-2">
                       <Link

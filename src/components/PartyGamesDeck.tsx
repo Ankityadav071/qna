@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import {
+  MovieStoryCardModal,
+  type MovieStoryGameData,
+} from "@/components/MovieStoryCardModal";
 import { StoryCardModal } from "@/components/StoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/client";
@@ -34,6 +38,21 @@ interface RouletteMovie {
   year: string | null;
   poster_path: string | null;
   rating?: number | null;
+}
+
+interface LaunchedDuel {
+  slug: string;
+  title: string;
+  a: string;
+  b: string;
+  url: string;
+  storyData: MovieStoryGameData;
+}
+
+interface PostedPrompt {
+  slug: string;
+  text: string;
+  url: string;
 }
 
 const emptySubscribe = () => () => {};
@@ -71,18 +90,20 @@ export function PartyGamesDeck({
   const [swapTick, setSwapTick] = useState(0);
   const [storyText, setStoryText] = useState<string | null>(null);
   const [postingPrompt, setPostingPrompt] = useState(false);
+  const [postedPrompt, setPostedPrompt] = useState<PostedPrompt | null>(null);
 
   const [customA, setCustomA] = useState("");
   const [customB, setCustomB] = useState("");
   const [duelTitle, setDuelTitle] = useState("Which one wins?");
   const [creatingDuel, setCreatingDuel] = useState<string | null>(null);
-  const [liveDuelLink, setLiveDuelLink] = useState<string | null>(null);
+  const [launchedDuel, setLaunchedDuel] = useState<LaunchedDuel | null>(null);
+  const [duelStoryGame, setDuelStoryGame] = useState<MovieStoryGameData | null>(null);
 
   const [pool, setPool] = useState<RouletteMovie[]>([]);
   const [spinMovie, setSpinMovie] = useState<RouletteMovie | null>(null);
   const [spinTick, setSpinTick] = useState(0);
 
-  const [status, setStatus] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -108,25 +129,41 @@ export function PartyGamesDeck({
     setSwapTick((t) => t + 1);
   }
 
+  async function copyQuick(key: string, value: string) {
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Clipboard may be blocked in some browsers
+    }
+  }
+
   async function postPromptAsQuestion() {
+    if (postingPrompt) return;
     setPostingPrompt(true);
     setError("");
-    setStatus("");
+    const textToPost = currentPrompt;
     try {
       const supabase = createClient();
+      const slug = makeSlug();
       const { error: insErr } = await supabase.from("questions").insert({
         user_id: userId,
-        slug: makeSlug(),
-        text: currentPrompt,
+        slug,
+        text: textToPost,
         prompt_icon: "spark",
         is_active: true,
         is_primary: false,
       });
       if (insErr) {
-        setError("Could not post question right now.");
+        setError("Could not post question right now. Please try again.");
         return;
       }
-      setStatus("Posted live to your Questions hub!");
+      setPostedPrompt({
+        slug,
+        text: textToPost,
+        url: `${origin}/${username}?q=${slug}`,
+      });
     } finally {
       setPostingPrompt(false);
     }
@@ -139,20 +176,20 @@ export function PartyGamesDeck({
       setError("Enter both options to start a duel.");
       return;
     }
+    if (creatingDuel !== null) return;
     setCreatingDuel(key);
     setError("");
-    setStatus("");
-    setLiveDuelLink(null);
     try {
       const supabase = createClient();
       const slug = makeSlug();
+      const cleanTitle = title.trim().slice(0, 120) || "This or That?";
       const { data: g, error: gErr } = await supabase
         .from("movie_games")
         .insert({
           user_id: userId,
           slug,
-          title: title.trim().slice(0, 120) || "This or That?",
-          category: "battle",
+          title: cleanTitle,
+          category: "custom",
           mode: "poll",
           current_round: 1,
           show_results_before_vote: false,
@@ -162,14 +199,18 @@ export function PartyGamesDeck({
         .single();
 
       if (gErr || !g) {
-        setError("Could not launch duel right now.");
+        setError("Could not launch duel right now. Please try again.");
         return;
       }
 
-      const { error: oErr } = await supabase.from("movie_game_options").insert([
-        { game_id: g.id, title: a.slice(0, 100), position: 0 },
-        { game_id: g.id, title: b.slice(0, 100), position: 1 },
-      ]);
+      const { data: insertedOpts, error: oErr } = await supabase
+        .from("movie_game_options")
+        .insert([
+          { game_id: g.id, title: a.slice(0, 100), position: 0 },
+          { game_id: g.id, title: b.slice(0, 100), position: 1 },
+        ])
+        .select("id, title, year, poster_path, custom_poster_url, vote_count, eliminated_in_round");
+
       if (oErr) {
         await supabase.from("movie_games").delete().eq("id", g.id);
         setError("Could not save duel options.");
@@ -177,14 +218,30 @@ export function PartyGamesDeck({
       }
 
       const url = `${origin}/g/${g.slug}`;
-      setLiveDuelLink(url);
-      setStatus(`Duel live: ${a} vs ${b}!`);
+      const storyData: MovieStoryGameData = {
+        slug: g.slug,
+        title: g.title,
+        description: `${a} vs ${b}`,
+        category: "custom",
+        mode: "poll",
+        status: "active",
+        current_round: 1,
+        options: (insertedOpts || []).map((o) => ({
+          id: o.id,
+          title: o.title,
+          year: o.year ?? null,
+          poster_path: o.poster_path ?? null,
+          custom_poster_url: o.custom_poster_url ?? null,
+          vote_count: o.vote_count ?? 0,
+          eliminated_in_round: o.eliminated_in_round ?? null,
+        })),
+      };
+
+      setLaunchedDuel({ slug: g.slug, title: g.title, a, b, url, storyData });
+      setCustomA("");
+      setCustomB("");
       onPollCreated?.(g.slug, g.title);
-      try {
-        await navigator.clipboard.writeText(url);
-      } catch {
-        // clipboard may be blocked
-      }
+      void copyQuick(`duel-${g.slug}`, url);
     } finally {
       setCreatingDuel(null);
     }
@@ -201,19 +258,11 @@ export function PartyGamesDeck({
 
   return (
     <div className="flex flex-col gap-4">
-      {status ? (
-        <p role="status" className="rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-success">
-          {status}{" "}
-          {liveDuelLink ? (
-            <a href={liveDuelLink} className="underline underline-offset-2">
-              Open poll →
-            </a>
-          ) : null}
-        </p>
-      ) : null}
-
       {error ? (
-        <p role="alert" className="rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-danger">
+        <p
+          role="alert"
+          className="rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-danger"
+        >
           {error}
         </p>
       ) : null}
@@ -260,9 +309,54 @@ export function PartyGamesDeck({
             disabled={postingPrompt}
             onClick={postPromptAsQuestion}
           >
-            {postingPrompt ? "…" : "Post live"}
+            {postingPrompt ? "Posting…" : "Ask live"}
           </Button>
         </div>
+
+        {postedPrompt ? (
+          <div className="animate-pop-badge mt-3 rounded-2xl border border-success/40 bg-success-bg p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[0.6875rem] font-extrabold text-success">
+                  ✓ Question live in your Inbox &amp; Questions!
+                </p>
+                <p className="truncate text-[0.8125rem] font-bold text-ink-primary">
+                  {postedPrompt.text}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss posted question"
+                onClick={() => setPostedPrompt(null)}
+                className="text-[0.875rem] font-bold text-ink-muted cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setStoryText(postedPrompt.text)}
+                className="press-tactile min-h-9 rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+              >
+                Story card
+              </button>
+              <button
+                type="button"
+                onClick={() => copyQuick(`q-${postedPrompt.slug}`, postedPrompt.url)}
+                className="press-tactile min-h-9 rounded-full bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+              >
+                {copiedKey === `q-${postedPrompt.slug}` ? "Copied!" : "Copy link"}
+              </button>
+              <Link
+                href="/my-link"
+                className="inline-flex min-h-9 items-center justify-center rounded-full bg-white px-2 text-[0.6875rem] font-extrabold text-violet-deep"
+              >
+                Questions →
+              </Link>
+            </div>
+          </div>
+        ) : null}
       </Card>
 
       {/* Game 2: This or That Instant Duels */}
@@ -274,28 +368,77 @@ export function PartyGamesDeck({
           This or That
         </h2>
         <p className="mt-0.5 text-[0.8125rem] text-ink-secondary">
-          Tap any pair to launch a live vote link &amp; VS Story card right away.
+          Tap any pair to create a live poll link, VS Story card &amp; Inbox report.
         </p>
 
-        <ul className="mt-3 grid grid-cols-1 gap-2">
-          {THIS_OR_THAT_DECK.map((item) => (
-            <li
-              key={item.title}
-              className="flex items-center justify-between gap-2 rounded-2xl border border-surface-border bg-surface-soft px-3 py-2"
-            >
-              <span className="text-[0.8125rem] font-extrabold text-ink-primary">
-                {item.a} <span className="text-ink-muted">vs</span> {item.b}
-              </span>
+        {/* Persistent Just Launched Duel card (never overwritten by icebreaker!) */}
+        {launchedDuel ? (
+          <div className="animate-pop-badge mt-3 rounded-2xl border border-violet-brand/40 bg-surface-soft p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[0.6875rem] font-extrabold text-violet-deep">
+                  ✓ Duel is live! Track votes in Inbox → Polls
+                </p>
+                <p className="text-[0.9375rem] font-extrabold text-ink-primary">
+                  {launchedDuel.a} vs {launchedDuel.b}
+                </p>
+              </div>
               <button
                 type="button"
-                disabled={creatingDuel !== null}
-                onClick={() => launchDuel(item.title, item.a, item.b, item.title)}
-                className="press-tactile shrink-0 min-h-9 rounded-full bg-ink-primary px-3 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+                aria-label="Dismiss launched duel"
+                onClick={() => setLaunchedDuel(null)}
+                className="text-[0.875rem] font-bold text-ink-muted cursor-pointer"
               >
-                {creatingDuel === item.title ? "Creating…" : "Launch"}
+                ×
               </button>
-            </li>
-          ))}
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDuelStoryGame(launchedDuel.storyData)}
+                className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+              >
+                Story card
+              </button>
+              <button
+                type="button"
+                onClick={() => copyQuick(`duel-${launchedDuel.slug}`, launchedDuel.url)}
+                className="press-tactile min-h-9 rounded-full bg-white px-2 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+              >
+                {copiedKey === `duel-${launchedDuel.slug}` ? "Copied!" : "Copy link"}
+              </button>
+              <Link
+                href={`/g/${launchedDuel.slug}`}
+                className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+              >
+                Open poll
+              </Link>
+            </div>
+          </div>
+        ) : null}
+
+        <ul className="mt-3 grid grid-cols-1 gap-2">
+          {THIS_OR_THAT_DECK.map((item) => {
+            const isBusy = creatingDuel === item.title;
+            return (
+              <li
+                key={item.title}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-surface-border bg-surface-soft px-3 py-2"
+              >
+                <span className="text-[0.8125rem] font-extrabold text-ink-primary">
+                  {item.a} <span className="text-ink-muted">vs</span> {item.b}
+                </span>
+                <button
+                  type="button"
+                  disabled={creatingDuel !== null}
+                  onClick={() => launchDuel(item.title, item.a, item.b, item.title)}
+                  className="press-tactile shrink-0 min-h-9 rounded-full bg-ink-primary px-3 text-[0.6875rem] font-extrabold text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {isBusy ? "Creating…" : "Launch"}
+                </button>
+              </li>
+            );
+          })}
         </ul>
 
         {/* Custom This or That */}
@@ -400,6 +543,13 @@ export function PartyGamesDeck({
         username={username}
         text={storyText || currentPrompt}
         onClose={() => setStoryText(null)}
+      />
+
+      <MovieStoryCardModal
+        open={duelStoryGame !== null}
+        username={username}
+        game={duelStoryGame}
+        onClose={() => setDuelStoryGame(null)}
       />
     </div>
   );

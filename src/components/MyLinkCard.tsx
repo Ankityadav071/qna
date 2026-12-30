@@ -223,18 +223,25 @@ export function MyLinkCard({
   }
 
   async function handleToggleActive(q: OwnedQuestion) {
+    const prevActive = q.is_active;
+    const next = !prevActive;
+    setQuestions((prev) =>
+      prev.map((item) =>
+        item.id === q.id ? { ...item, is_active: next } : item
+      )
+    );
     const supabase = createClient();
-    const next = !q.is_active;
     const { error: upErr } = await supabase
       .from("questions")
       .update({ is_active: next })
       .eq("id", q.id);
-    if (!upErr) {
+    if (upErr) {
       setQuestions((prev) =>
         prev.map((item) =>
-          item.id === q.id ? { ...item, is_active: next } : item
+          item.id === q.id ? { ...item, is_active: prevActive } : item
         )
       );
+      setError("Could not update question status.");
     }
   }
 

@@ -62,6 +62,10 @@ export const GAME_CATEGORIES: readonly GameCategory[] = [
   },
 ] as const;
 
+export const TOPIC_CATEGORIES: readonly GameCategory[] = GAME_CATEGORIES.filter(
+  (c) => c.id !== "battle"
+);
+
 export const MOVIE_QUESTION_IDEAS: readonly string[] = [
   "Which movie tonight?",
   "Only one stays — which wins?",

@@ -29,6 +29,8 @@ export interface OwnedTierList {
   created_at: string;
 }
 
+export const RANKING_ROW_ID = "ranking-list";
+
 export const TIER_COLORS = [
   "#FF5E7E",
   "#FB923C",
@@ -48,6 +50,16 @@ export function makeDefaultTiers(): TierRow[] {
     { id: "tier-c", label: "C", color: "#10B981", items: [] },
     { id: "tier-d", label: "D", color: "#0EA5E9", items: [] },
   ];
+}
+
+export function makeDefaultRanking(): TierRow[] {
+  return [
+    { id: RANKING_ROW_ID, label: "TOP", color: "#F5C451", items: [] },
+  ];
+}
+
+export function isRankingList(tiers: TierRow[]): boolean {
+  return tiers.length === 1 && tiers[0]?.id === RANKING_ROW_ID;
 }
 
 export function makeItemId(): string {

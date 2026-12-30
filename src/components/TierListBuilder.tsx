@@ -7,12 +7,15 @@ import { Card } from "@/components/Card";
 import { TierStoryCardModal } from "@/components/TierStoryCardModal";
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { getPosterDisplayUrl, resizeMoviePoster } from "@/lib/movie-games";
-import { STORY_THEMES, type StoryThemeId } from "@/lib/story-card";
+import { getStoryTheme, STORY_THEMES, type StoryThemeId } from "@/lib/story-card";
 import {
   countTierMovies,
+  isRankingList,
+  makeDefaultRanking,
   makeDefaultTiers,
   makeItemId,
   makeTierId,
+  RANKING_ROW_ID,
   TIER_COLORS,
   type OwnedTierList,
   type TierMovieItem,
@@ -36,9 +39,14 @@ function makeSlug(): string {
   return out;
 }
 
-interface DragPayload {
-  itemId: string;
-  from: string; // tier id or "unranked"
+interface PointerDragState {
+  item: TierMovieItem;
+  from: string;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
 }
 
 export function TierListBuilder({
@@ -63,32 +71,53 @@ export function TierListBuilder({
 
   const activeList = lists.find((l) => l.id === activeId) ?? lists[0] ?? null;
 
-  const [title, setTitle] = useState(activeList?.title || "My 2026 Movies of the Year");
+  const [title, setTitle] = useState(
+    activeList?.title || "My 2026 Movies of the Year"
+  );
   const [subtitle, setSubtitle] = useState(activeList?.subtitle || "");
   const [isPublic, setIsPublic] = useState(activeList?.is_public ?? true);
-  const [theme, setTheme] = useState<StoryThemeId>(activeList?.theme || "newyear");
-  const [tiers, setTiers] = useState<TierRow[]>(activeList?.tiers || makeDefaultTiers());
-  const [unranked, setUnranked] = useState<TierMovieItem[]>(activeList?.unranked || []);
+  const [theme, setTheme] = useState<StoryThemeId>(
+    activeList?.theme || "newyear"
+  );
+  const [tiers, setTiers] = useState<TierRow[]>(
+    activeList?.tiers || makeDefaultTiers()
+  );
+  const [unranked, setUnranked] = useState<TierMovieItem[]>(
+    activeList?.unranked || []
+  );
 
-  const [syncState, setSyncState] = useState<"synced" | "saving" | "local">("synced");
+  const [syncState, setSyncState] = useState<"synced" | "saving" | "local">(
+    "synced"
+  );
   const [dirty, setDirty] = useState(false);
 
   const [selected, setSelected] = useState<{ itemId: string; from: string } | null>(
     null
   );
-  const [dragItem, setDragItem] = useState<DragPayload | null>(null);
+  const [dragState, setDragState] = useState<PointerDragState | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const dragRef = useRef<PointerDragState | null>(null);
   const [editingTiers, setEditingTiers] = useState(false);
 
   const [tmdbList, setTmdbList] = useState<"trending" | "popular" | "top_rated">(
     "trending"
   );
   const [trending, setTrending] = useState<
-    Array<{ tmdb_id: number; title: string; year: string | null; poster_path: string | null }>
+    Array<{
+      tmdb_id: number;
+      title: string;
+      year: string | null;
+      poster_path: string | null;
+    }>
   >([]);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<
-    Array<{ tmdb_id: number; title: string; year: string | null; poster_path: string | null }>
+    Array<{
+      tmdb_id: number;
+      title: string;
+      year: string | null;
+      poster_path: string | null;
+    }>
   >([]);
   const [searching, setSearching] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
@@ -96,20 +125,22 @@ export function TierListBuilder({
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"tier" | "ranking" | null>(null);
   const [storyOpen, setStoryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  // Restore active list into editor state when switching lists
+  const rankingMode = isRankingList(tiers);
+  const activeTheme = getStoryTheme(theme);
+
   function loadListIntoEditor(list: OwnedTierList) {
     setActiveId(list.id);
     setSelected(null);
     setDirty(false);
     setSyncState("synced");
+    setEditingTiers(false);
 
-    // Check if there is a newer local backup
     interface TierDraftSnapshot {
       title: string;
       subtitle: string | null;
@@ -148,7 +179,7 @@ export function TierListBuilder({
     }
   }
 
-  // Load TMDB list for fast additions
+  // Load TMDB list for quick additions
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/tmdb/trending?list=${tmdbList}`)
@@ -178,19 +209,19 @@ export function TierListBuilder({
       } finally {
         if (!cancelled) setSearching(false);
       }
-    }, 280);
+    }, 260);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
   }, [search]);
 
-  // Live auto-sync to localStorage + Supabase (never lose work!)
+  // Live auto-sync to localStorage + Supabase
   useEffect(() => {
     if (!activeList || !dirty) return;
 
     const payload = {
-      title: title.trim() || "Untitled Tier List",
+      title: title.trim() || "Untitled List",
       subtitle: subtitle.trim() || null,
       is_public: isPublic,
       theme,
@@ -204,7 +235,7 @@ export function TierListBuilder({
         JSON.stringify({ savedAt: Date.now(), data: payload })
       );
     } catch {
-      // ignore storage quota errors
+      // ignore quota errors
     }
 
     const timer = window.setTimeout(async () => {
@@ -238,7 +269,7 @@ export function TierListBuilder({
       } catch {
         setSyncState("local");
       }
-    }, 800);
+    }, 650);
 
     return () => window.clearTimeout(timer);
   }, [activeList, dirty, title, subtitle, isPublic, theme, tiers, unranked]);
@@ -249,20 +280,27 @@ export function TierListBuilder({
     setError("");
   }
 
-  async function handleCreateList(presetTitle = "My 2026 Movies of the Year") {
-    setCreating(true);
+  async function handleCreateList(mode: "tier" | "ranking", presetTitle?: string) {
+    setCreating(mode);
     setError("");
+    setStatus("");
     try {
       const supabase = createClient();
       const slug = makeSlug();
-      const defaultTiers = makeDefaultTiers();
+      const defaultTiers =
+        mode === "ranking" ? makeDefaultRanking() : makeDefaultTiers();
+      const defaultTitle =
+        presetTitle ||
+        (mode === "ranking"
+          ? "My Top 2026 Movies Ranking"
+          : "My 2026 Movies Tier List");
       const { data, error: insErr } = await supabase
         .from("tier_lists")
         .insert({
           user_id: userId,
           slug,
-          title: presetTitle,
-          subtitle: "Ranked on QNA",
+          title: defaultTitle,
+          subtitle: null,
           is_public: true,
           theme: "newyear",
           tiers: defaultTiers,
@@ -274,7 +312,7 @@ export function TierListBuilder({
         .single();
 
       if (insErr || !data) {
-        setError("Could not create tier list right now.");
+        setError("Could not create list right now.");
         return;
       }
 
@@ -286,36 +324,45 @@ export function TierListBuilder({
       };
       setLists((prev) => [created, ...prev]);
       loadListIntoEditor(created);
-      setStatus("Tier list created! Add movies below.");
+      setStatus(
+        mode === "ranking"
+          ? "Ranking list created! Add movies below to rank #1, #2, #3…"
+          : "Tier list created! Add movies below to drag into S/A/B/C/D."
+      );
     } finally {
-      setCreating(false);
+      setCreating(null);
     }
   }
 
   async function handleDeleteActive() {
     if (!activeList) return;
-    const supabase = createClient();
-    const { error: delErr } = await supabase
-      .from("tier_lists")
-      .delete()
-      .eq("id", activeList.id);
-    if (!delErr) {
-      try {
-        window.localStorage.removeItem(`qna_tier_${activeList.id}`);
-      } catch {
-        // ignore
-      }
-      const next = lists.filter((l) => l.id !== activeList.id);
-      setLists(next);
-      if (next[0]) loadListIntoEditor(next[0]);
-      else setActiveId(null);
-      setStatus("Tier list deleted.");
+    const targetId = activeList.id;
+    const next = lists.filter((l) => l.id !== targetId);
+    setLists(next);
+    if (next[0]) loadListIntoEditor(next[0]);
+    else setActiveId(null);
+    setStatus("List deleted.");
+    try {
+      window.localStorage.removeItem(`qna_tier_${targetId}`);
+    } catch {
+      // ignore
     }
+    const supabase = createClient();
+    await supabase.from("tier_lists").delete().eq("id", targetId);
   }
 
   function addMovie(item: Omit<TierMovieItem, "id">) {
     const newItem: TierMovieItem = { ...item, id: makeItemId() };
-    setUnranked((prev) => [...prev, newItem]);
+    if (rankingMode) {
+      // In Ranking mode, drop new movie right into the numbered list (#1, #2, #3...)
+      setTiers((prev) =>
+        prev.map((row, i) =>
+          i === 0 ? { ...row, items: [...row.items, newItem] } : row
+        )
+      );
+    } else {
+      setUnranked((prev) => [...prev, newItem]);
+    }
     setSearch("");
     setResults([]);
     markDirty();
@@ -325,7 +372,9 @@ export function TierListBuilder({
     const file = e.target.files?.[0];
     if (!file) return;
     const cleanTitle = manualTitle.trim() || "Custom Movie";
-    const cleanYear = /^\d{4}$/.test(manualYear.trim()) ? manualYear.trim() : null;
+    const cleanYear = /^\d{4}$/.test(manualYear.trim())
+      ? manualYear.trim()
+      : null;
     setUploading(true);
     setError("");
     try {
@@ -359,7 +408,6 @@ export function TierListBuilder({
     }
   }
 
-  // Move item across tiers or reorder left/right cleanly
   function moveItem(
     itemId: string,
     from: string,
@@ -385,7 +433,11 @@ export function TierListBuilder({
 
     if (to === "unranked") {
       if (insertIndex !== undefined) {
-        nextUnranked.splice(Math.max(0, Math.min(insertIndex, nextUnranked.length)), 0, moving);
+        nextUnranked.splice(
+          Math.max(0, Math.min(insertIndex, nextUnranked.length)),
+          0,
+          moving
+        );
       } else {
         nextUnranked.push(moving);
       }
@@ -393,7 +445,11 @@ export function TierListBuilder({
       const dstRow = nextTiers.find((r) => r.id === to);
       if (!dstRow) return;
       if (insertIndex !== undefined) {
-        dstRow.items.splice(Math.max(0, Math.min(insertIndex, dstRow.items.length)), 0, moving);
+        dstRow.items.splice(
+          Math.max(0, Math.min(insertIndex, dstRow.items.length)),
+          0,
+          moving
+        );
       } else {
         dstRow.items.push(moving);
       }
@@ -405,33 +461,105 @@ export function TierListBuilder({
     markDirty();
   }
 
-  function nudgeSelected(dir: -1 | 1) {
-    if (!selected) return;
+  function nudgeItem(itemId: string, from: string, dir: -1 | 1) {
     const list =
-      selected.from === "unranked"
+      from === "unranked"
         ? unranked
-        : tiers.find((r) => r.id === selected.from)?.items || [];
-    const idx = list.findIndex((i) => i.id === selected.itemId);
+        : tiers.find((r) => r.id === from)?.items || [];
+    const idx = list.findIndex((i) => i.id === itemId);
     const nextIdx = idx + dir;
     if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
-    moveItem(selected.itemId, selected.from, selected.from, nextIdx);
+    moveItem(itemId, from, from, nextIdx);
   }
 
-  function removeSelected() {
-    if (!selected) return;
-    if (selected.from === "unranked") {
-      setUnranked((prev) => prev.filter((i) => i.id !== selected.itemId));
+  function removeItemById(itemId: string, from: string) {
+    if (from === "unranked") {
+      setUnranked((prev) => prev.filter((i) => i.id !== itemId));
     } else {
       setTiers((prev) =>
         prev.map((r) =>
-          r.id === selected.from
-            ? { ...r, items: r.items.filter((i) => i.id !== selected.itemId) }
+          r.id === from
+            ? { ...r, items: r.items.filter((i) => i.id !== itemId) }
             : r
         )
       );
     }
-    setSelected(null);
+    if (selected?.itemId === itemId) setSelected(null);
     markDirty();
+  }
+
+  // Pointer-based touch + mouse drag-and-drop (works smoothly on mobile & desktop!)
+  function findDropTargetAt(
+    clientX: number,
+    clientY: number
+  ): { zone: string; index?: number } | null {
+    const els = document.elementsFromPoint(clientX, clientY);
+    for (const el of els) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.dataset.dropZone) {
+        const idxAttr = el.dataset.dropIdx;
+        return {
+          zone: el.dataset.dropZone,
+          index: idxAttr !== undefined ? Number(idxAttr) : undefined,
+        };
+      }
+    }
+    return null;
+  }
+
+  function onTilePointerDown(
+    e: React.PointerEvent<HTMLElement>,
+    item: TierMovieItem,
+    from: string
+  ) {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const st: PointerDragState = {
+      item,
+      from,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+    };
+    dragRef.current = st;
+  }
+
+  function onTilePointerMove(e: React.PointerEvent<HTMLElement>) {
+    const curr = dragRef.current;
+    if (!curr) return;
+    const dist = Math.hypot(e.clientX - curr.startX, e.clientY - curr.startY);
+    if (!curr.active && dist < 8) return;
+    const updated: PointerDragState = {
+      ...curr,
+      x: e.clientX,
+      y: e.clientY,
+      active: true,
+    };
+    dragRef.current = updated;
+    setDragState(updated);
+    const hit = findDropTargetAt(e.clientX, e.clientY);
+    setDropTarget(hit?.zone ?? null);
+  }
+
+  function onTilePointerUp(e: React.PointerEvent<HTMLElement>) {
+    const curr = dragRef.current;
+    dragRef.current = null;
+    if (!curr) return;
+
+    if (curr.active) {
+      const hit = findDropTargetAt(e.clientX, e.clientY);
+      if (hit) {
+        moveItem(curr.item.id, curr.from, hit.zone, hit.index);
+      }
+      setDragState(null);
+      setDropTarget(null);
+    } else {
+      // Tap selects/deselects for mobile tap-to-move bar
+      const isSel = selected?.itemId === curr.item.id;
+      setSelected(isSel ? null : { itemId: curr.item.id, from: curr.from });
+    }
   }
 
   // Tier row customization
@@ -473,7 +601,6 @@ export function TierListBuilder({
     if (tiers.length <= 1) return;
     const target = tiers.find((r) => r.id === id);
     if (!target) return;
-    // Safely return movies back to unranked so ZERO movies are lost
     if (target.items.length > 0) {
       setUnranked((prev) => [...prev, ...target.items]);
     }
@@ -483,11 +610,11 @@ export function TierListBuilder({
 
   async function handleCopyShare() {
     if (!activeList) return;
+    setCopied(true);
+    setStatus("Share link copied!");
+    window.setTimeout(() => setCopied(false), 1800);
     try {
       await navigator.clipboard.writeText(`${origin}/t/${activeList.slug}`);
-      setCopied(true);
-      setStatus("Tier list link copied!");
-      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setStatus(`Copy: ${origin}/t/${activeList.slug}`);
     }
@@ -500,32 +627,17 @@ export function TierListBuilder({
       "w185"
     );
     const isSel = selected?.itemId === item.id;
+    const isDragging = dragState?.active && dragState.item.id === item.id;
     return (
       <div
         key={item.id}
-        draggable
-        onDragStart={() => setDragItem({ itemId: item.id, from: containerId })}
-        onDragEnd={() => {
-          setDragItem(null);
-          setDropTarget(null);
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setDropTarget(containerId);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (dragItem) {
-            moveItem(dragItem.itemId, dragItem.from, containerId, idx);
-          }
-          setDragItem(null);
-          setDropTarget(null);
-        }}
-        onClick={() =>
-          setSelected(isSel ? null : { itemId: item.id, from: containerId })
-        }
+        data-drop-zone={containerId}
+        data-drop-idx={idx}
+        onPointerDown={(e) => onTilePointerDown(e, item, containerId)}
+        onPointerMove={onTilePointerMove}
+        onPointerUp={onTilePointerUp}
+        onPointerCancel={onTilePointerUp}
+        style={{ touchAction: "none" }}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
@@ -535,10 +647,12 @@ export function TierListBuilder({
           }
         }}
         title={item.title}
-        className={`relative h-[66px] w-[44px] shrink-0 overflow-hidden rounded-md border cursor-grab active:cursor-grabbing transition-transform ${
-          isSel
+        className={`relative h-[66px] w-[44px] shrink-0 overflow-hidden rounded-md border select-none cursor-grab active:cursor-grabbing transition-transform ${
+          isDragging
+            ? "opacity-40 scale-95 border-amber-brand"
+            : isSel
             ? "scale-105 border-amber-brand ring-2 ring-amber-brand"
-            : "border-white/25 hover:scale-105"
+            : "border-white/30"
         }`}
       >
         {posterUrl ? (
@@ -547,10 +661,10 @@ export function TierListBuilder({
             src={posterUrl}
             alt={item.title}
             draggable={false}
-            className="h-full w-full object-cover"
+            className="pointer-events-none h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-slate-700 p-0.5 text-center text-[0.5rem] leading-tight font-bold text-white">
+          <div className="pointer-events-none flex h-full w-full items-center justify-center bg-slate-700 p-0.5 text-center text-[0.5rem] leading-tight font-bold text-white">
             {item.title.slice(0, 14)}
           </div>
         )}
@@ -558,43 +672,44 @@ export function TierListBuilder({
     );
   }
 
+  // Empty state: choose Tier List OR Ranking List distinctly
   if (!activeList) {
     return (
       <Card as="section" padding="lg" className="animate-hero-rise text-center">
         <p className="text-[0.75rem] font-extrabold tracking-[0.04em] text-violet-deep">
-          ✨ NEW YEAR 2027
+          ✨ SHAREABLE LISTS
         </p>
         <h1 className="mt-1 text-section text-ink-primary">
-          Movies of the Year Tier List
+          Tier Lists &amp; Movie Rankings
         </h1>
         <p className="mt-2 text-[0.9375rem] text-ink-secondary">
-          Rank your favorite movies in S / A / B / C / D tiers with live cloud sync, drag-and-drop, and a shareable Story card!
+          Pick a format below — built for Story sharing with live sync &amp; themes.
         </p>
         {error ? (
           <p role="alert" className="mt-2 text-[0.8125rem] font-semibold text-danger">
             {error}
           </p>
         ) : null}
-        <div className="mt-5 flex flex-col gap-2">
+        <div className="mt-5 flex flex-col gap-2.5">
           <Button
             type="button"
             variant="primary"
             size="lg"
             fullWidth
-            onClick={() => handleCreateList("My 2026 Movies of the Year")}
-            disabled={creating}
+            onClick={() => handleCreateList("tier")}
+            disabled={creating !== null}
           >
-            {creating ? "Creating..." : "Create 2026 Tier List"}
+            {creating === "tier" ? "Creating…" : "🏆 Create Tier List (S / A / B / C / D)"}
           </Button>
           <Button
             type="button"
             variant="secondary"
-            size="md"
+            size="lg"
             fullWidth
-            onClick={() => handleCreateList("All-Time Favorites Tier List")}
-            disabled={creating}
+            onClick={() => handleCreateList("ranking")}
+            disabled={creating !== null}
           >
-            Start blank custom list
+            {creating === "ranking" ? "Creating…" : "🏅 Create Ranking List (#1, #2, #3…)"}
           </Button>
         </div>
       </Card>
@@ -611,34 +726,62 @@ export function TierListBuilder({
         className="sr-only"
       />
 
-      {/* List switcher & Live sync status */}
-      <Card as="section" padding="md" className="animate-hero-rise">
-        <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2 text-[0.6875rem] font-extrabold text-ink-secondary">
-          <span>1. Add movies</span>
-          <span aria-hidden="true">→</span>
-          <span>2. Drag / tap to rank</span>
-          <span aria-hidden="true">→</span>
-          <span>3. Auto-saves</span>
+      {/* Floating ghost poster while dragging on touch or mouse */}
+      {dragState?.active ? (
+        <div
+          className="pointer-events-none fixed z-50 h-[66px] w-[44px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-md border-2 border-amber-brand shadow-2xl"
+          style={{ left: dragState.x, top: dragState.y }}
+        >
+          {(() => {
+            const gUrl = getPosterDisplayUrl(
+              dragState.item.poster_path,
+              dragState.item.custom_poster_url,
+              "w185"
+            );
+            return gUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={gUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-slate-800 p-0.5 text-center text-[0.4375rem] font-bold text-white">
+                {dragState.item.title.slice(0, 10)}
+              </div>
+            );
+          })()}
         </div>
+      ) : null}
 
-        <div className="flex items-center justify-between gap-2">
+      {/* Main Editor Card */}
+      <Card as="section" padding="md" className="animate-hero-rise">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-soft px-2.5 py-1 text-[0.6875rem] font-extrabold text-violet-deep">
+            {rankingMode ? "🏅 Ranking" : "🏆 Tier List"} ·{" "}
             {syncState === "saving"
               ? "Saving…"
               : syncState === "local"
               ? "Saved locally"
               : "Synced ✓"}
           </span>
-          <button
-            type="button"
-            onClick={() => handleCreateList("New Custom Tier List")}
-            disabled={creating}
-            className="press-tactile inline-flex min-h-8 items-center rounded-full bg-ink-primary px-3 text-[0.6875rem] font-extrabold text-white cursor-pointer"
-          >
-            + New list
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleCreateList("tier")}
+              disabled={creating !== null}
+              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-surface-soft px-2.5 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+            >
+              + Tier
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCreateList("ranking")}
+              disabled={creating !== null}
+              className="press-tactile inline-flex min-h-8 items-center rounded-full bg-ink-primary px-2.5 text-[0.6875rem] font-extrabold text-white cursor-pointer"
+            >
+              + Ranking
+            </button>
+          </div>
         </div>
 
+        {/* Switch between saved Tier & Ranking lists */}
         {lists.length > 1 ? (
           <div className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">
             {lists.map((l) => (
@@ -652,6 +795,7 @@ export function TierListBuilder({
                     : "border-surface-border bg-surface-soft text-ink-secondary"
                 }`}
               >
+                {isRankingList(l.tiers) ? "🏅 " : "🏆 "}
                 {l.title}
               </button>
             ))}
@@ -666,201 +810,267 @@ export function TierListBuilder({
             setTitle(e.target.value);
             markDirty();
           }}
-          aria-label="Tier list title"
-          className="mt-3 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
+          aria-label="List title"
+          className="mt-2.5 w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-extrabold text-ink-primary focus:border-violet-brand focus:outline-none"
         />
-        <details className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
-            <span>
-              List options · {countTierMovies(tiers, unranked)} movies
-            </span>
-            <span className="text-ink-muted">▾</span>
-          </summary>
-          <div className="space-y-2.5 border-t border-surface-border px-3 py-2.5">
-            <input
-              type="text"
-              maxLength={120}
-              value={subtitle}
-              onChange={(e) => {
-                setSubtitle(e.target.value);
-                markDirty();
-              }}
-              placeholder="Optional subtitle (e.g. Top watches of 2026)"
-              aria-label="Tier list subtitle"
-              className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
-            />
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={(e) => {
-                  setIsPublic(e.target.checked);
+        {/* LIVE Theme Swatches right above the board so changes show IMMEDIATELY */}
+        <div
+          className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          role="group"
+          aria-label="Board theme"
+        >
+          <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
+            Theme:
+          </span>
+          {STORY_THEMES.map((item) => {
+            const active = theme === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setTheme(item.id);
                   markDirty();
                 }}
-                className="h-4 w-4 accent-violet-brand"
-              />
-              <span>Public share link</span>
-            </label>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Tier list theme">
-              <span className="shrink-0 text-[0.6875rem] font-extrabold text-ink-secondary">
-                Theme:
-              </span>
-              {STORY_THEMES.map((item) => {
-                const active = theme === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setTheme(item.id);
-                      markDirty();
-                    }}
-                    className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
-                      active
-                        ? "border-ink-primary bg-ink-primary text-white"
-                        : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="h-3 w-3 rounded-full"
-                      style={{ background: item.previewCss }}
-                    />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </details>
-
-        {/* Interactive Tier Board */}
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[0.75rem] font-extrabold text-ink-secondary">
-            Drag posters or tap to move
-          </span>
-          <button
-            type="button"
-            onClick={() => setEditingTiers((v) => !v)}
-            className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2 cursor-pointer"
-          >
-            {editingTiers ? "Done editing tiers" : "Customize tiers"}
-          </button>
-        </div>
-
-        <div className="mt-2 flex flex-col gap-1.5 rounded-2xl bg-slate-900 p-2">
-          {tiers.map((row, idx) => (
-            <div key={row.id} className="flex flex-col gap-1">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDropTarget(row.id);
-                }}
-                onDragLeave={() => {
-                  if (dropTarget === row.id) setDropTarget(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (dragItem) {
-                    moveItem(dragItem.itemId, dragItem.from, row.id);
-                  }
-                  setDragItem(null);
-                  setDropTarget(null);
-                }}
-                className={`flex min-h-[76px] items-stretch overflow-hidden rounded-xl bg-slate-800 transition-colors ${
-                  dropTarget === row.id ? "ring-2 ring-amber-brand" : ""
+                className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                  active
+                    ? "border-ink-primary bg-ink-primary text-white"
+                    : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
                 }`}
               >
-                <div
-                  className="flex w-12 shrink-0 items-center justify-center px-1 text-center text-[0.875rem] font-extrabold text-ink-primary"
-                  style={{ backgroundColor: row.color }}
-                >
-                  {row.label}
-                </div>
-                <div className="flex flex-1 flex-wrap items-center gap-1.5 p-1.5">
-                  {row.items.length === 0 ? (
-                    <span className="px-1 text-[0.6875rem] font-semibold text-slate-400">
-                      Drop movies here
-                    </span>
-                  ) : (
-                    row.items.map((item, itemIdx) =>
-                      renderPosterTile(item, row.id, itemIdx)
-                    )
-                  )}
-                </div>
-              </div>
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 rounded-full"
+                  style={{ background: item.previewCss }}
+                />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
 
-              {editingTiers ? (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-800 p-2">
-                  <input
-                    type="text"
-                    maxLength={10}
-                    value={row.label}
-                    onChange={(e) => renameTier(row.id, e.target.value)}
-                    aria-label="Tier label"
-                    className="w-16 rounded-lg bg-white px-2 py-1 text-[0.875rem] font-extrabold text-ink-primary"
-                  />
-                  <div className="flex gap-1">
-                    {TIER_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Set tier color ${c}`}
-                        onClick={() => recolorTier(row.id, c)}
-                        className={`h-5 w-5 rounded-full cursor-pointer ${
-                          row.color === c ? "ring-2 ring-white" : ""
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
-                  <div className="ml-auto flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => moveTierRow(idx, -1)}
-                      disabled={idx === 0}
-                      className="h-7 w-7 rounded bg-slate-700 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveTierRow(idx, 1)}
-                      disabled={idx === tiers.length - 1}
-                      className="h-7 w-7 rounded bg-slate-700 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteTierRow(row.id)}
-                      disabled={tiers.length <= 1}
-                      className="h-7 rounded bg-danger px-2 text-white text-[0.6875rem] font-bold disabled:opacity-35 cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ))}
-
-          {editingTiers && tiers.length < 8 ? (
+        {/* Live Themed Board Frame */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="text-[0.75rem] font-extrabold text-ink-secondary">
+            {rankingMode
+              ? "Drag rows or use ↑ / ↓ to reorder"
+              : "Drag posters (touch or mouse)"}
+          </span>
+          {!rankingMode ? (
             <button
               type="button"
-              onClick={addCustomTier}
-              className="mt-1 min-h-9 rounded-xl border border-dashed border-slate-500 text-[0.75rem] font-extrabold text-slate-200 hover:bg-slate-800 cursor-pointer"
+              onClick={() => setEditingTiers((v) => !v)}
+              className="text-[0.75rem] font-extrabold text-violet-deep underline underline-offset-2 cursor-pointer"
             >
-              + Add custom tier
+              {editingTiers ? "Done" : "Edit tiers"}
             </button>
           ) : null}
         </div>
 
-        {/* Tap-to-move bar for mobile ease & left/right reorder */}
-        {selected ? (
+        <div
+          className="mt-2 rounded-2xl p-2 shadow-[var(--shadow-note)] transition-all"
+          style={{ background: activeTheme.previewCss }}
+        >
+          <div className="flex flex-col gap-1.5 rounded-xl bg-black/55 p-1.5">
+            {rankingMode ? (
+              (tiers[0]?.items || []).length === 0 ? (
+                <p className="py-6 text-center text-[0.8125rem] font-semibold text-white/80">
+                  Add movies below to start ranking #1, #2, #3…
+                </p>
+              ) : (
+                (tiers[0]?.items || []).map((item, idx) => {
+                  const pUrl = getPosterDisplayUrl(
+                    item.poster_path,
+                    item.custom_poster_url,
+                    "w185"
+                  );
+                  const isDragging =
+                    dragState?.active && dragState.item.id === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      data-drop-zone={RANKING_ROW_ID}
+                      data-drop-idx={idx}
+                      onPointerDown={(e) => {
+                        if ((e.target as HTMLElement).closest("button")) return;
+                        onTilePointerDown(e, item, RANKING_ROW_ID);
+                      }}
+                      onPointerMove={onTilePointerMove}
+                      onPointerUp={onTilePointerUp}
+                      onPointerCancel={onTilePointerUp}
+                      style={{ touchAction: "none" }}
+                      className={`flex items-center gap-2 rounded-xl bg-white/12 p-1.5 select-none cursor-grab active:cursor-grabbing ${
+                        isDragging ? "opacity-45 ring-2 ring-amber-brand" : ""
+                      }`}
+                    >
+                      <span
+                        className="inline-flex h-8 w-9 shrink-0 items-center justify-center rounded-lg text-[0.75rem] font-extrabold"
+                        style={{
+                          backgroundColor:
+                            idx === 0
+                              ? "#F5C451"
+                              : idx === 1
+                              ? "#E2E8F0"
+                              : idx === 2
+                              ? "#FB923C"
+                              : "rgba(255,255,255,0.2)",
+                          color: idx <= 2 ? "#181126" : "#FFFFFF",
+                        }}
+                      >
+                        #{idx + 1}
+                      </span>
+                      {pUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={pUrl}
+                          alt={item.title}
+                          draggable={false}
+                          className="pointer-events-none h-11 w-7.5 shrink-0 rounded object-cover"
+                        />
+                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[0.8125rem] font-extrabold text-white">
+                          {item.title}
+                        </p>
+                        {item.year ? (
+                          <p className="text-[0.6875rem] font-semibold text-white/70">
+                            {item.year}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          aria-label={`Move ${item.title} up`}
+                          disabled={idx === 0}
+                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, -1)}
+                          className="h-7 w-7 rounded bg-white/15 text-[0.75rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${item.title} down`}
+                          disabled={idx === (tiers[0]?.items.length || 0) - 1}
+                          onClick={() => nudgeItem(item.id, RANKING_ROW_ID, 1)}
+                          className="h-7 w-7 rounded bg-white/15 text-[0.75rem] font-bold text-white disabled:opacity-30 cursor-pointer"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.title}`}
+                          onClick={() => removeItemById(item.id, RANKING_ROW_ID)}
+                          className="h-7 w-7 rounded bg-danger/85 text-[0.75rem] font-bold text-white cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : (
+              <>
+                {tiers.map((row, idx) => (
+                  <div key={row.id} className="flex flex-col gap-1">
+                    <div
+                      data-drop-zone={row.id}
+                      className={`flex min-h-[76px] items-stretch overflow-hidden rounded-xl bg-white/10 transition-all ${
+                        dropTarget === row.id ? "ring-2 ring-amber-brand bg-white/20" : ""
+                      }`}
+                    >
+                      <div
+                        className="flex w-12 shrink-0 items-center justify-center px-1 text-center text-[0.875rem] font-extrabold text-ink-primary"
+                        style={{ backgroundColor: row.color }}
+                      >
+                        {row.label}
+                      </div>
+                      <div className="flex flex-1 flex-wrap items-center gap-1.5 p-1.5">
+                        {row.items.length === 0 ? (
+                          <span className="pointer-events-none px-1 text-[0.6875rem] font-semibold text-white/60">
+                            Drop here
+                          </span>
+                        ) : (
+                          row.items.map((item, itemIdx) =>
+                            renderPosterTile(item, row.id, itemIdx)
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    {editingTiers ? (
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-black/50 p-2">
+                        <input
+                          type="text"
+                          maxLength={10}
+                          value={row.label}
+                          onChange={(e) => renameTier(row.id, e.target.value)}
+                          aria-label="Tier label"
+                          className="w-16 rounded-lg bg-white px-2 py-1 text-[0.875rem] font-extrabold text-ink-primary"
+                        />
+                        <div className="flex gap-1">
+                          {TIER_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              aria-label={`Set tier color ${c}`}
+                              onClick={() => recolorTier(row.id, c)}
+                              className={`h-5 w-5 rounded-full cursor-pointer ${
+                                row.color === c ? "ring-2 ring-white" : ""
+                              }`}
+                              style={{ backgroundColor: c }}
+                            />
+                          ))}
+                        </div>
+                        <div className="ml-auto flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => moveTierRow(idx, -1)}
+                            disabled={idx === 0}
+                            className="h-7 w-7 rounded bg-white/15 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveTierRow(idx, 1)}
+                            disabled={idx === tiers.length - 1}
+                            className="h-7 w-7 rounded bg-white/15 text-white text-[0.75rem] font-bold disabled:opacity-35 cursor-pointer"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteTierRow(row.id)}
+                            disabled={tiers.length <= 1}
+                            className="h-7 rounded bg-danger px-2 text-white text-[0.6875rem] font-bold disabled:opacity-35 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                {editingTiers && tiers.length < 8 ? (
+                  <button
+                    type="button"
+                    onClick={addCustomTier}
+                    className="mt-1 min-h-9 rounded-xl border border-dashed border-white/50 text-[0.75rem] font-extrabold text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    + Add custom tier
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Tap-to-move bar for Tier List mode */}
+        {!rankingMode && selected ? (
           <div className="mt-2.5 rounded-2xl border border-amber-brand bg-surface-tint p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 flex-1 truncate text-[0.75rem] font-extrabold text-ink-primary">
@@ -871,28 +1081,28 @@ export function TierListBuilder({
                       : tiers.find((t) => t.id === selected.from)?.items ?? [];
                   return (
                     sourceList.find((m) => m.id === selected.itemId)?.title ??
-                    "Move selected movie"
+                    "Move movie"
                   );
                 })()}
               </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => nudgeSelected(-1)}
+                  onClick={() => nudgeItem(selected.itemId, selected.from, -1)}
                   className="min-h-8 rounded-full bg-white px-2.5 text-[0.75rem] font-extrabold text-ink-primary shadow-xs cursor-pointer"
                 >
-                  ← Left
+                  ←
                 </button>
                 <button
                   type="button"
-                  onClick={() => nudgeSelected(1)}
+                  onClick={() => nudgeItem(selected.itemId, selected.from, 1)}
                   className="min-h-8 rounded-full bg-white px-2.5 text-[0.75rem] font-extrabold text-ink-primary shadow-xs cursor-pointer"
                 >
-                  Right →
+                  →
                 </button>
                 <button
                   type="button"
-                  onClick={removeSelected}
+                  onClick={() => removeItemById(selected.itemId, selected.from)}
                   className="min-h-8 rounded-full bg-danger-bg px-2.5 text-[0.75rem] font-extrabold text-danger cursor-pointer"
                 >
                   ×
@@ -922,46 +1132,70 @@ export function TierListBuilder({
           </div>
         ) : null}
 
-        {/* Unranked Pool */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDropTarget("unranked");
-          }}
-          onDragLeave={() => {
-            if (dropTarget === "unranked") setDropTarget(null);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (dragItem) {
-              moveItem(dragItem.itemId, dragItem.from, "unranked");
-            }
-            setDragItem(null);
-            setDropTarget(null);
-          }}
-          className={`mt-2.5 min-h-[78px] rounded-2xl border border-dashed p-2.5 transition-colors ${
-            dropTarget === "unranked"
-              ? "border-violet-brand bg-violet-brand/10"
-              : "border-surface-border-strong bg-surface-soft"
-          }`}
-        >
-          <p className="mb-1.5 text-[0.6875rem] font-extrabold text-ink-secondary">
-            Unranked pool ({unranked.length})
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {unranked.length === 0 ? (
-              <span className="text-[0.75rem] font-semibold text-ink-muted">
-                Add movies below to start ranking.
-              </span>
-            ) : (
-              unranked.map((item, idx) =>
-                renderPosterTile(item, "unranked", idx)
-              )
-            )}
+        {/* Unranked Pool (only shown in Tier List mode) */}
+        {!rankingMode ? (
+          <div
+            data-drop-zone="unranked"
+            className={`mt-2.5 min-h-[78px] rounded-2xl border border-dashed p-2.5 transition-colors ${
+              dropTarget === "unranked"
+                ? "border-violet-brand bg-violet-brand/10"
+                : "border-surface-border-strong bg-surface-soft"
+            }`}
+          >
+            <p className="mb-1.5 text-[0.6875rem] font-extrabold text-ink-secondary">
+              Unranked pool ({unranked.length}) · drag up or tap a movie
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {unranked.length === 0 ? (
+                <span className="text-[0.75rem] font-semibold text-ink-muted">
+                  Add movies below to start ranking.
+                </span>
+              ) : (
+                unranked.map((item, idx) =>
+                  renderPosterTile(item, "unranked", idx)
+                )
+              )}
+            </div>
           </div>
-        </div>
+        ) : null}
 
-        {/* Share & Story actions */}
+        {/* Extra options (subtitle & public link) tucked neatly */}
+        <details className="mt-2.5 rounded-2xl border border-surface-border bg-surface-soft">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
+            <span>
+              More options · {countTierMovies(tiers, unranked)} movies
+            </span>
+            <span className="text-ink-muted">▾</span>
+          </summary>
+          <div className="space-y-2 border-t border-surface-border px-3 py-2.5">
+            <input
+              type="text"
+              maxLength={120}
+              value={subtitle}
+              onChange={(e) => {
+                setSubtitle(e.target.value);
+                markDirty();
+              }}
+              placeholder="Optional subtitle (e.g. Top watches of 2026)"
+              aria-label="Subtitle"
+              className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-1.5 text-[1rem] font-semibold text-ink-primary focus:border-violet-brand focus:outline-none"
+            />
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.75rem] font-bold text-ink-primary">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => {
+                  setIsPublic(e.target.checked);
+                  markDirty();
+                }}
+                className="h-4 w-4 accent-violet-brand"
+              />
+              <span>Public share link</span>
+            </label>
+          </div>
+        </details>
+
+        {/* Share & Export actions */}
         <div className="mt-3.5 flex flex-col gap-2">
           <Button
             type="button"
@@ -970,7 +1204,7 @@ export function TierListBuilder({
             fullWidth
             onClick={() => setStoryOpen(true)}
           >
-            Export Tier List Story Card
+            {rankingMode ? "Share Ranking Story Card" : "Share Tier List Story Card"}
           </Button>
           <div className="grid grid-cols-2 gap-2">
             <Button
@@ -995,7 +1229,7 @@ export function TierListBuilder({
             fullWidth
             onClick={handleDeleteActive}
           >
-            Delete this tier list
+            Delete this list
           </Button>
         </div>
 
@@ -1011,7 +1245,7 @@ export function TierListBuilder({
         ) : null}
       </Card>
 
-      {/* Add movies card */}
+      {/* Add Movies Card */}
       <Card as="section" padding="md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[1.0625rem] font-extrabold text-ink-primary">
@@ -1094,7 +1328,7 @@ export function TierListBuilder({
                 <button
                   type="button"
                   onClick={() => addMovie(m)}
-                  className="flex min-h-10 w-full items-center gap-2 rounded-lg bg-white p-1.5 text-left hover:bg-[#f2ecfc] cursor-pointer"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-lg bg-white px-2 py-1 text-left hover:bg-[#eee8f9] cursor-pointer"
                 >
                   {m.poster_path ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -1107,8 +1341,8 @@ export function TierListBuilder({
                   <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-bold text-ink-primary">
                     {m.title} {m.year ? `(${m.year})` : ""}
                   </span>
-                  <span className="text-[0.75rem] font-extrabold text-violet-deep">
-                    +
+                  <span className="text-[0.6875rem] font-extrabold text-violet-deep">
+                    + Add
                   </span>
                 </button>
               </li>
@@ -1116,63 +1350,65 @@ export function TierListBuilder({
           </ul>
         ) : null}
 
-        <div className="mt-3 rounded-2xl border border-surface-border bg-surface-soft p-2.5">
-          <p className="text-[0.75rem] font-extrabold text-ink-primary">
-            Or add custom movie + poster
-          </p>
-          <div className="mt-1.5 grid grid-cols-[1fr_70px] gap-1.5">
-            <input
-              type="text"
-              maxLength={100}
-              value={manualTitle}
-              onChange={(e) => setManualTitle(e.target.value)}
-              placeholder="Title"
-              className="rounded-xl border border-surface-border-strong bg-white px-2.5 py-1.5 text-[1rem] font-semibold text-ink-primary"
-            />
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={manualYear}
-              onChange={(e) =>
-                setManualYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))
-              }
-              placeholder="Year"
-              className="rounded-xl border border-surface-border-strong bg-white px-2 py-1.5 text-[1rem] font-semibold text-ink-primary"
-            />
+        <details className="mt-2.5 rounded-xl border border-surface-border bg-surface-soft">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[0.75rem] font-extrabold text-ink-primary">
+            <span>+ Add custom movie / upload poster</span>
+            <span className="text-ink-muted">▾</span>
+          </summary>
+          <div className="border-t border-surface-border p-2.5">
+            <div className="grid grid-cols-[1fr_70px] gap-1.5">
+              <input
+                type="text"
+                maxLength={100}
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+                placeholder="Movie title"
+                className="rounded-lg border border-surface-border-strong bg-white px-2.5 py-1.5 text-[1rem] font-semibold text-ink-primary"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={manualYear}
+                onChange={(e) =>
+                  setManualYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))
+                }
+                placeholder="Year"
+                className="rounded-lg border border-surface-border-strong bg-white px-2 py-1.5 text-[1rem] font-semibold text-ink-primary"
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileRef.current?.click()}
+                className="press-tactile min-h-9 rounded-full bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep shadow-xs cursor-pointer"
+              >
+                {uploading ? "Uploading…" : "+ Poster image"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = manualTitle.trim();
+                  if (!clean) return;
+                  addMovie({
+                    tmdb_id: null,
+                    title: clean,
+                    year: /^\d{4}$/.test(manualYear.trim())
+                      ? manualYear.trim()
+                      : null,
+                    poster_path: null,
+                  });
+                  setManualTitle("");
+                  setManualYear("");
+                }}
+                className="press-tactile min-h-9 rounded-full bg-ink-primary px-3 text-[0.75rem] font-extrabold text-white cursor-pointer"
+              >
+                Add title
+              </button>
+            </div>
           </div>
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={uploading}
-              className="press-tactile inline-flex min-h-9 items-center rounded-full border border-surface-border-strong bg-white px-3 text-[0.75rem] font-extrabold text-violet-deep cursor-pointer"
-            >
-              {uploading ? "Uploading…" : "+ Custom poster"}
-            </button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => {
-                const clean = manualTitle.trim();
-                if (!clean) return;
-                addMovie({
-                  tmdb_id: null,
-                  title: clean.slice(0, 100),
-                  year: /^\d{4}$/.test(manualYear.trim())
-                    ? manualYear.trim()
-                    : null,
-                  poster_path: null,
-                });
-                setManualTitle("");
-                setManualYear("");
-              }}
-            >
-              Add title
-            </Button>
-          </div>
-        </div>
+        </details>
       </Card>
 
       <TierStoryCardModal
@@ -1182,6 +1418,10 @@ export function TierListBuilder({
         subtitle={subtitle}
         tiers={tiers}
         initialTheme={theme}
+        onThemeChange={(nextTheme) => {
+          setTheme(nextTheme);
+          markDirty();
+        }}
         onClose={() => setStoryOpen(false)}
       />
     </div>

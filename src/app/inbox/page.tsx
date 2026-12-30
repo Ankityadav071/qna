@@ -4,14 +4,15 @@ import { Suspense } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
-import { InboxList } from "@/components/InboxList";
+import { InboxList, type InboxPollReport, type InboxQuestionRef } from "@/components/InboxList";
 import { LegalFooter } from "@/components/LegalFooter";
 import { BRAND_NAME } from "@/lib/brand";
+import type { GameCategoryId, RoundHistoryEntry } from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: `Inbox — ${BRAND_NAME}`,
-  description: "Read replies separated by question, reply as a story card, delete, report, or block.",
+  description: "Read Q&A replies (answered / unanswered), view all live questions, and track Movie Poll & Battle reports.",
 };
 
 async function InboxLoader() {
@@ -23,25 +24,68 @@ async function InboxLoader() {
     redirect("/signup?mode=login");
   }
 
-  const [{ data: profile }, { data: messages }] = await Promise.all([
-    supabase
-      .from("users")
-      .select("username, prompt")
-      .eq("id", userId)
-      .maybeSingle(),
-    supabase
-      .from("messages")
-      .select("id, text, read, created_at, question_id, question_text")
-      .eq("hidden", false)
-      .order("created_at", { ascending: false })
-      .limit(150),
-  ]);
+  const [{ data: profile }, { data: messages }, { data: questions }, { data: games }] =
+    await Promise.all([
+      supabase
+        .from("users")
+        .select("username, prompt")
+        .eq("id", userId)
+        .maybeSingle(),
+      supabase
+        .from("messages")
+        .select("id, text, read, created_at, question_id, question_text")
+        .eq("hidden", false)
+        .order("created_at", { ascending: false })
+        .limit(150),
+      supabase
+        .from("questions")
+        .select("id, slug, text, is_active, is_primary")
+        .eq("user_id", userId)
+        .order("is_primary", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("movie_games")
+        .select(
+          "id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
+        )
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
 
   if (!profile) {
     redirect("/signup?mode=login");
   }
 
   const safeMessages = messages || [];
+  const safeQuestions: InboxQuestionRef[] = (questions || []).map((q) => ({
+    id: q.id,
+    slug: q.slug,
+    text: q.text,
+    is_active: Boolean(q.is_active),
+    is_primary: Boolean(q.is_primary),
+  }));
+  const safePolls: InboxPollReport[] = (games || []).map((g) => ({
+    id: g.id,
+    slug: g.slug,
+    title: g.title,
+    status: g.status as "active" | "closed",
+    mode: ((g.mode as "poll" | "battle") || "poll"),
+    current_round: g.current_round ?? 1,
+    closes_at: g.closes_at ?? null,
+    round_history: Array.isArray(g.round_history)
+      ? (g.round_history as RoundHistoryEntry[])
+      : [],
+    winner_option_id: g.winner_option_id ?? null,
+    category: (g.category as GameCategoryId) || "movie_night",
+    description: g.description ?? null,
+    created_at: g.created_at,
+    options: Array.isArray(g.movie_game_options)
+      ? [...g.movie_game_options].sort((a, b) => a.position - b.position)
+      : [],
+  }));
+
   const unreadCount = safeMessages.filter((m) => !m.read).length;
 
   return (
@@ -52,6 +96,8 @@ async function InboxLoader() {
         userId={userId}
         defaultQuestion={profile.prompt}
         initialMessages={safeMessages}
+        allQuestions={safeQuestions}
+        initialPolls={safePolls}
       />
     </>
   );

@@ -1,7 +1,7 @@
 import { BRAND_NAME } from "@/lib/brand";
 import { getPosterCanvasUrl } from "@/lib/movie-games";
 import { getStoryTheme, type StoryThemeId } from "@/lib/story-card";
-import type { TierMovieItem, TierRow } from "@/lib/tier-list";
+import { isRankingList, type TierMovieItem, type TierRow } from "@/lib/tier-list";
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -86,16 +86,18 @@ export async function renderTierListBlob({
   tiers: TierRow[];
   theme?: StoryThemeId;
 }): Promise<Blob> {
+  const rankingMode = isRankingList(tiers);
   const width = 1080;
   const height = 1920;
   const theme = getStoryTheme(themeId);
+  const isDark = theme.id === "newyear" || theme.id === "midnight";
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable.");
 
-  // Backdrop
+  // Full vibrant theme gradient backdrop
   const grad = ctx.createLinearGradient(0, 0, 140, height);
   grad.addColorStop(0, theme.stops[0]);
   grad.addColorStop(0.55, theme.stops[1]);
@@ -121,16 +123,20 @@ export async function renderTierListBlob({
 
   // Brand pill
   ctx.fillStyle = theme.id === "newyear" ? "#F5C451" : "#FFFFFF";
-  drawRoundedRect(ctx, 320, 108, 440, 72, 36);
+  drawRoundedRect(ctx, 290, 108, 500, 72, 36);
   ctx.fill();
   ctx.fillStyle = "#181126";
   ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(`${BRAND_NAME} · Tier List`, width / 2, 145);
+  ctx.fillText(
+    `${BRAND_NAME} · ${rankingMode ? "Top Ranking" : "Tier List"}`,
+    width / 2,
+    145
+  );
 
   // Title header
-  ctx.fillStyle = theme.id === "newyear" || theme.id === "midnight" ? "#FFFFFF" : "#181126";
+  ctx.fillStyle = isDark ? "#FFFFFF" : "#181126";
   ctx.font = "800 50px 'Plus Jakarta Sans', system-ui, sans-serif";
   ctx.fillText(truncateText(ctx, title, width - 120), width / 2, 246);
 
@@ -144,103 +150,186 @@ export async function renderTierListBlob({
     302
   );
 
-  // Preload all posters in parallel (capped cleanly for speed)
-  const visibleTiers = tiers.slice(0, 8);
-  const posterMap = new Map<string, HTMLImageElement | null>();
-  await Promise.all(
-    visibleTiers.flatMap((row) =>
-      row.items.slice(0, 7).map(async (item) => {
-        const img = await loadPoster(item);
-        posterMap.set(item.id, img);
-      })
-    )
-  );
-
-  // Main tier board card
   const boardX = 56;
   const boardY = 356;
   const boardW = width - boardX * 2;
   const boardH = 1320;
-  ctx.fillStyle = "#0F172A";
-  ctx.shadowColor = "rgba(0,0,0,0.32)";
+
+  // Board container (translucent dark card so theme shines around & subtly through)
+  ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.88)" : "rgba(24, 17, 38, 0.86)";
+  ctx.shadowColor = "rgba(0,0,0,0.28)";
   ctx.shadowBlur = 40;
   ctx.shadowOffsetY = 16;
   drawRoundedRect(ctx, boardX, boardY, boardW, boardH, 36);
   ctx.fill();
   ctx.shadowColor = "transparent";
 
-  const pad = 22;
-  const gap = 14;
-  const count = Math.max(1, visibleTiers.length);
-  const rowH = Math.min(
-    236,
-    Math.floor((boardH - pad * 2 - gap * (count - 1)) / count)
-  );
-  const labelW = 138;
-
-  visibleTiers.forEach((row, idx) => {
-    const ry = boardY + pad + idx * (rowH + gap);
-
-    // Row container
-    ctx.fillStyle = "#1E293B";
-    drawRoundedRect(ctx, boardX + pad, ry, boardW - pad * 2, rowH, 20);
-    ctx.fill();
-
-    // Colored tier label box
-    ctx.fillStyle = row.color || "#FF5E7E";
-    drawRoundedRect(ctx, boardX + pad, ry, labelW, rowH, 20);
-    ctx.fill();
-    ctx.fillRect(boardX + pad + labelW - 20, ry, 20, rowH);
-
-    ctx.fillStyle = "#181126";
-    ctx.font = `800 ${row.label.length > 3 ? 28 : 48}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.fillText(
-      truncateText(ctx, row.label, labelW - 18),
-      boardX + pad + labelW / 2,
-      ry + rowH / 2 + 2
+  if (rankingMode) {
+    const items = (tiers[0]?.items || []).slice(0, 10);
+    const posterMap = new Map<string, HTMLImageElement | null>();
+    await Promise.all(
+      items.map(async (item) => {
+        posterMap.set(item.id, await loadPoster(item));
+      })
     );
 
-    // Posters in this tier row
-    const items = row.items.slice(0, 7);
-    const itemsAreaX = boardX + pad + labelW + 16;
-    const itemsAreaW = boardW - pad * 2 - labelW - 32;
-    const itemGap = 12;
-    const pH = rowH - 22;
-    const maxPW = Math.round(pH * 0.67);
-    const pW =
-      items.length > 0
-        ? Math.min(maxPW, Math.floor((itemsAreaW - itemGap * (items.length - 1)) / items.length))
-        : maxPW;
+    const pad = 26;
+    const gap = 14;
+    const count = Math.max(1, items.length);
+    const rowH = Math.min(
+      148,
+      Math.floor((boardH - pad * 2 - gap * (count - 1)) / count)
+    );
 
-    items.forEach((item, i) => {
-      const ix = itemsAreaX + i * (pW + itemGap);
-      const iy = ry + 11;
+    items.forEach((item, idx) => {
+      const ry = boardY + pad + idx * (rowH + gap);
+      const badgeColor =
+        idx === 0
+          ? "#F5C451"
+          : idx === 1
+          ? "#E2E8F0"
+          : idx === 2
+          ? "#FB923C"
+          : "rgba(255,255,255,0.16)";
+      const badgeInk = idx <= 2 ? "#181126" : "#FFFFFF";
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      drawRoundedRect(ctx, boardX + pad, ry, boardW - pad * 2, rowH, 22);
+      ctx.fill();
+
+      // Rank pill (#1, #2, #3...)
+      ctx.fillStyle = badgeColor;
+      drawRoundedRect(ctx, boardX + pad + 14, ry + (rowH - 64) / 2, 78, 64, 16);
+      ctx.fill();
+
+      ctx.fillStyle = badgeInk;
+      ctx.font = "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`#${idx + 1}`, boardX + pad + 53, ry + rowH / 2 + 1);
+
+      // Poster
+      const pH = rowH - 22;
+      const pW = Math.round(pH * 0.67);
+      const px = boardX + pad + 112;
+      const py = ry + 11;
       const img = posterMap.get(item.id);
       ctx.save();
-      drawRoundedRect(ctx, ix, iy, pW, pH, 12);
+      drawRoundedRect(ctx, px, py, pW, pH, 12);
       ctx.fillStyle = "#334155";
       ctx.fill();
       ctx.clip();
       if (img) {
-        drawImageCover(ctx, img, ix, iy, pW, pH);
-      } else {
-        ctx.fillStyle = "#475569";
-        ctx.fillRect(ix, iy, pW, pH);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = "700 18px 'Plus Jakarta Sans', system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(truncateText(ctx, item.title, pW - 10), ix + pW / 2, iy + pH / 2);
+        drawImageCover(ctx, img, px, py, pW, pH);
       }
       ctx.restore();
+
+      // Movie title & year
+      const tx = px + pW + 24;
+      const maxTW = boardX + boardW - pad - tx - 20;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 34px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.fillText(
+        truncateText(ctx, item.title, maxTW),
+        tx,
+        item.year ? ry + rowH / 2 - 14 : ry + rowH / 2
+      );
+      if (item.year) {
+        ctx.fillStyle = "rgba(255,255,255,0.68)";
+        ctx.font = "700 24px 'Plus Jakarta Sans', system-ui, sans-serif";
+        ctx.fillText(item.year, tx, ry + rowH / 2 + 22);
+      }
     });
-  });
+  } else {
+    // Classic Tier List grid
+    const visibleTiers = tiers.slice(0, 8);
+    const posterMap = new Map<string, HTMLImageElement | null>();
+    await Promise.all(
+      visibleTiers.flatMap((row) =>
+        row.items.slice(0, 7).map(async (item) => {
+          const img = await loadPoster(item);
+          posterMap.set(item.id, img);
+        })
+      )
+    );
+
+    const pad = 22;
+    const gap = 14;
+    const count = Math.max(1, visibleTiers.length);
+    const rowH = Math.min(
+      236,
+      Math.floor((boardH - pad * 2 - gap * (count - 1)) / count)
+    );
+    const labelW = 138;
+
+    visibleTiers.forEach((row, idx) => {
+      const ry = boardY + pad + idx * (rowH + gap);
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      drawRoundedRect(ctx, boardX + pad, ry, boardW - pad * 2, rowH, 20);
+      ctx.fill();
+
+      ctx.fillStyle = row.color || "#FF5E7E";
+      drawRoundedRect(ctx, boardX + pad, ry, labelW, rowH, 20);
+      ctx.fill();
+      ctx.fillRect(boardX + pad + labelW - 20, ry, 20, rowH);
+
+      ctx.fillStyle = "#181126";
+      ctx.font = `800 ${row.label.length > 3 ? 28 : 48}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        truncateText(ctx, row.label, labelW - 18),
+        boardX + pad + labelW / 2,
+        ry + rowH / 2 + 2
+      );
+
+      const items = row.items.slice(0, 7);
+      const itemsAreaX = boardX + pad + labelW + 16;
+      const itemsAreaW = boardW - pad * 2 - labelW - 32;
+      const itemGap = 12;
+      const pH = rowH - 22;
+      const maxPW = Math.round(pH * 0.67);
+      const pW =
+        items.length > 0
+          ? Math.min(
+              maxPW,
+              Math.floor((itemsAreaW - itemGap * (items.length - 1)) / items.length)
+            )
+          : maxPW;
+
+      items.forEach((item, i) => {
+        const ix = itemsAreaX + i * (pW + itemGap);
+        const iy = ry + 11;
+        const img = posterMap.get(item.id);
+        ctx.save();
+        drawRoundedRect(ctx, ix, iy, pW, pH, 12);
+        ctx.fillStyle = "#334155";
+        ctx.fill();
+        ctx.clip();
+        if (img) {
+          drawImageCover(ctx, img, ix, iy, pW, pH);
+        } else {
+          ctx.fillStyle = "#475569";
+          ctx.fillRect(ix, iy, pW, pH);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = "700 18px 'Plus Jakarta Sans', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            truncateText(ctx, item.title, pW - 10),
+            ix + pW / 2,
+            iy + pH / 2
+          );
+        }
+        ctx.restore();
+      });
+    });
+  }
 
   // Footer
   ctx.textAlign = "center";
   ctx.fillStyle = theme.footerInk;
   ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
-  ctx.fillText(`@${username} · Make yours on ${BRAND_NAME}`, width / 2, 1762);
+  ctx.fillText(`@${username} · Create yours on ${BRAND_NAME}`, width / 2, 1762);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

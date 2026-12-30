@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import {
+  MovieStoryCardModal,
+  type MovieStoryGameData,
+} from "@/components/MovieStoryCardModal";
 import { StoryCardModal } from "@/components/StoryCardModal";
+import { DEFAULT_SITE_URL } from "@/lib/brand";
+import {
+  formatCountdown,
+  getPosterDisplayUrl,
+  type GameCategoryId,
+  type RoundHistoryEntry,
+} from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/client";
 
 export interface InboxMessage {
@@ -14,6 +25,38 @@ export interface InboxMessage {
   created_at: string;
   question_id?: string | null;
   question_text?: string | null;
+}
+
+export interface InboxQuestionRef {
+  id: string;
+  slug: string;
+  text: string;
+  is_active: boolean;
+  is_primary: boolean;
+}
+
+export interface InboxPollReport {
+  id: string;
+  slug: string;
+  title: string;
+  status: "active" | "closed";
+  mode: "poll" | "battle";
+  current_round: number;
+  closes_at: string | null;
+  round_history: RoundHistoryEntry[];
+  winner_option_id: string | null;
+  category: GameCategoryId;
+  description: string | null;
+  created_at: string;
+  options: Array<{
+    id: string;
+    title: string;
+    year: string | null;
+    poster_path: string | null;
+    custom_poster_url?: string | null;
+    vote_count: number;
+    eliminated_in_round?: number | null;
+  }>;
 }
 
 type DialogAction =
@@ -29,6 +72,11 @@ const REPORT_REASONS = [
   { value: "self_harm", label: "Self-harm concern" },
   { value: "other", label: "Other issue" },
 ] as const;
+
+const emptySubscribe = () => () => {};
+const getClientOrigin = () => window.location.origin;
+const getServerOrigin = () =>
+  process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL;
 
 function formatRelativeTime(iso: string): string {
   const diffSec = Math.max(
@@ -53,6 +101,8 @@ interface InboxListProps {
   userId: string;
   defaultQuestion?: string;
   initialMessages: InboxMessage[];
+  allQuestions?: InboxQuestionRef[];
+  initialPolls?: InboxPollReport[];
 }
 
 export function InboxList({
@@ -60,16 +110,31 @@ export function InboxList({
   userId,
   defaultQuestion = "Ask me anything!",
   initialMessages,
+  allQuestions = [],
+  initialPolls = [],
 }: InboxListProps) {
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    getClientOrigin,
+    getServerOrigin
+  );
+
+  const [tab, setTab] = useState<"qa" | "polls">("qa");
   const [messages, setMessages] = useState<InboxMessage[]>(initialMessages);
+  const [polls, setPolls] = useState<InboxPollReport[]>(initialPolls);
+  const [answerFilter, setAnswerFilter] = useState<"all" | "unanswered" | "answered">("all");
   const [selectedQuestion, setSelectedQuestion] = useState<string>("__all__");
+
   const [refreshing, setRefreshing] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorNote, setErrorNote] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
   const [dialogAction, setDialogAction] = useState<DialogAction | null>(null);
   const [reportReason, setReportReason] = useState<string>("harassment");
   const [storyMessage, setStoryMessage] = useState<InboxMessage | null>(null);
+  const [storyPoll, setStoryPoll] = useState<MovieStoryGameData | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -82,28 +147,85 @@ export function InboxList({
     }
   }, [dialogAction]);
 
-  // Group counts by question text so Inbox separates replies cleanly by question
+  // Include ALL live questions (even with 0 replies yet) + any historical question labels
   const questionGroups = useMemo(() => {
-    const map = new Map<string, { label: string; count: number; unread: number }>();
+    const map = new Map<
+      string,
+      { label: string; count: number; unanswered: number; isLive: boolean; slug?: string }
+    >();
+    for (const q of allQuestions) {
+      const label = q.text.trim();
+      if (!label) continue;
+      if (!map.has(label)) {
+        map.set(label, {
+          label,
+          count: 0,
+          unanswered: 0,
+          isLive: q.is_active,
+          slug: q.slug,
+        });
+      }
+    }
     for (const m of messages) {
       const label = (m.question_text || defaultQuestion).trim();
       const existing = map.get(label);
       if (existing) {
         existing.count += 1;
-        if (!m.read) existing.unread += 1;
+        if (!m.read) existing.unanswered += 1;
       } else {
-        map.set(label, { label, count: 1, unread: m.read ? 0 : 1 });
+        map.set(label, {
+          label,
+          count: 1,
+          unanswered: m.read ? 0 : 1,
+          isLive: false,
+        });
       }
     }
     return Array.from(map.values());
-  }, [messages, defaultQuestion]);
+  }, [allQuestions, messages, defaultQuestion]);
+
+  const unansweredCount = messages.filter((m) => !m.read).length;
+  const answeredCount = messages.length - unansweredCount;
 
   const visibleMessages = useMemo(() => {
-    if (selectedQuestion === "__all__") return messages;
-    return messages.filter(
-      (m) => (m.question_text || defaultQuestion).trim() === selectedQuestion
+    return messages.filter((m) => {
+      if (answerFilter === "unanswered" && m.read) return false;
+      if (answerFilter === "answered" && !m.read) return false;
+      if (selectedQuestion !== "__all__") {
+        const label = (m.question_text || defaultQuestion).trim();
+        if (label !== selectedQuestion) return false;
+      }
+      return true;
+    });
+  }, [messages, answerFilter, selectedQuestion, defaultQuestion]);
+
+  const totalPollVotes = useMemo(
+    () =>
+      polls.reduce(
+        (sum, g) =>
+          sum +
+          g.options.reduce(
+            (s, o) => s + (o.eliminated_in_round ? 0 : o.vote_count),
+            0
+          ),
+        0
+      ),
+    [polls]
+  );
+
+  async function copyQuick(key: string, value: string, note: string) {
+    setCopiedKey(key);
+    setStatusNote(note);
+    window.setTimeout(
+      () => setCopiedKey((curr) => (curr === key ? null : curr)),
+      1800
     );
-  }, [messages, selectedQuestion, defaultQuestion]);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Clipboard may be blocked
+    }
+  }
 
   function openActionDialog(action: DialogAction) {
     setErrorNote("");
@@ -124,43 +246,79 @@ export function InboxList({
     setStatusNote("");
     try {
       const supabase = createClient();
-      const { data, error } = await supabase
-        .from("messages")
-        .select("id, text, read, created_at, question_id, question_text")
-        .eq("hidden", false)
-        .order("created_at", { ascending: false })
-        .limit(150);
+      const [{ data: msgs, error: mErr }, { data: gamesData }] = await Promise.all([
+        supabase
+          .from("messages")
+          .select("id, text, read, created_at, question_id, question_text")
+          .eq("hidden", false)
+          .order("created_at", { ascending: false })
+          .limit(150),
+        supabase
+          .from("movie_games")
+          .select(
+            "id, slug, title, status, mode, current_round, closes_at, round_history, winner_option_id, category, description, created_at, movie_game_options(id, title, year, poster_path, custom_poster_url, position, vote_count, eliminated_in_round)"
+          )
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
 
-      if (error) {
+      if (mErr) {
         setErrorNote("Could not refresh your inbox right now.");
         return;
       }
-      setMessages(data || []);
+      setMessages(msgs || []);
+      if (gamesData) {
+        setPolls(
+          gamesData.map((g) => ({
+            id: g.id,
+            slug: g.slug,
+            title: g.title,
+            status: g.status as "active" | "closed",
+            mode: ((g.mode as "poll" | "battle") || "poll"),
+            current_round: g.current_round ?? 1,
+            closes_at: g.closes_at ?? null,
+            round_history: Array.isArray(g.round_history)
+              ? (g.round_history as RoundHistoryEntry[])
+              : [],
+            winner_option_id: g.winner_option_id ?? null,
+            category: (g.category as GameCategoryId) || "movie_night",
+            description: g.description ?? null,
+            created_at: g.created_at,
+            options: Array.isArray(g.movie_game_options)
+              ? [...g.movie_game_options].sort((a, b) => a.position - b.position)
+              : [],
+          }))
+        );
+      }
+      setStatusNote("Refreshed!");
     } finally {
       setRefreshing(false);
     }
   }
 
-  async function handleToggleRead(message: InboxMessage) {
+  // Optimistic instant toggle so button responds immediately with zero lag
+  async function handleToggleAnswered(message: InboxMessage) {
     setErrorNote("");
-    setBusyId(message.id);
-    const nextRead = !message.read;
-    try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("messages")
-        .update({ read: nextRead })
-        .eq("id", message.id);
+    const nextAnswered = !message.read;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === message.id ? { ...m, read: nextAnswered } : m))
+    );
+    setStatusNote(nextAnswered ? "Marked as answered ✓" : "Moved back to unanswered");
 
-      if (error) {
-        setErrorNote("Could not update message status.");
-        return;
-      }
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("messages")
+      .update({ read: nextAnswered })
+      .eq("id", message.id);
+
+    if (error) {
+      // Revert only if server failed
       setMessages((prev) =>
-        prev.map((m) => (m.id === message.id ? { ...m, read: nextRead } : m))
+        prev.map((m) => (m.id === message.id ? { ...m, read: !nextAnswered } : m))
       );
-    } finally {
-      setBusyId(null);
+      setStatusNote("");
+      setErrorNote("Could not update message status.");
     }
   }
 
@@ -172,19 +330,14 @@ export function InboxList({
 
   async function handleStoryExported() {
     if (!storyMessage) return;
-    setStatusNote("Reply story card ready!");
+    setStatusNote("Reply story card ready — marked as answered ✓");
     if (!storyMessage.read) {
       const targetId = storyMessage.id;
+      setMessages((prev) =>
+        prev.map((m) => (m.id === targetId ? { ...m, read: true } : m))
+      );
       const supabase = createClient();
-      const { error } = await supabase
-        .from("messages")
-        .update({ read: true })
-        .eq("id", targetId);
-      if (!error) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === targetId ? { ...m, read: true } : m))
-        );
-      }
+      await supabase.from("messages").update({ read: true }).eq("id", targetId);
     }
   }
 
@@ -247,20 +400,16 @@ export function InboxList({
     }
   }
 
-  const unreadCount = messages.filter((m) => !m.read).length;
-
   return (
     <div className="flex flex-col gap-4">
       <Card as="section" padding="md" className="animate-hero-rise">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h1 className="text-section text-ink-primary">Inbox</h1>
-            <p className="text-[0.875rem] font-medium text-ink-secondary">
-              {messages.length === 0
-                ? "Private replies for @" + username
-                : `${unreadCount} unread · ${questionGroups.length} ${
-                    questionGroups.length === 1 ? "question" : "questions"
-                  }`}
+            <h1 className="text-section text-ink-primary">Inbox &amp; Reports</h1>
+            <p className="text-[0.8125rem] font-medium text-ink-secondary">
+              {tab === "qa"
+                ? `${unansweredCount} unanswered · ${answeredCount} answered`
+                : `${polls.length} polls · ${totalPollVotes} votes`}
             </p>
           </div>
           <Button
@@ -274,50 +423,112 @@ export function InboxList({
           </Button>
         </div>
 
-        {/* Filter replies separated by question */}
-        {questionGroups.length > 0 ? (
-          <div
-            className="mt-3 flex gap-1.5 overflow-x-auto pb-1"
-            role="group"
-            aria-label="Filter inbox by question"
+        {/* Clean 2-tab switcher inside Inbox */}
+        <div
+          className="mt-3 grid grid-cols-2 gap-1.5 rounded-full bg-surface-soft p-1"
+          role="tablist"
+          aria-label="Inbox sections"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "qa"}
+            onClick={() => setTab("qa")}
+            className={`press-tactile min-h-9 rounded-full text-[0.75rem] font-extrabold cursor-pointer ${
+              tab === "qa"
+                ? "bg-ink-primary text-white shadow-sm"
+                : "text-ink-secondary hover:text-ink-primary"
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => setSelectedQuestion("__all__")}
-              className={`press-tactile inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
-                selectedQuestion === "__all__"
-                  ? "border-ink-primary bg-ink-primary text-white"
-                  : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
-              }`}
-            >
-              All ({messages.length})
-            </button>
-            {questionGroups.map((group) => {
-              const active = selectedQuestion === group.label;
-              return (
+            Q&amp;A Replies ({messages.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "polls"}
+            onClick={() => setTab("polls")}
+            className={`press-tactile min-h-9 rounded-full text-[0.75rem] font-extrabold cursor-pointer ${
+              tab === "polls"
+                ? "bg-violet-brand text-white shadow-sm"
+                : "text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            Polls &amp; Battles ({polls.length})
+          </button>
+        </div>
+
+        {tab === "qa" ? (
+          <>
+            {/* Answered / Unanswered filter */}
+            <div className="mt-3 flex gap-1.5" role="group" aria-label="Filter by answer status">
+              {(
+                [
+                  { id: "all", label: `All (${messages.length})` },
+                  { id: "unanswered", label: `Unanswered (${unansweredCount})` },
+                  { id: "answered", label: `Answered (${answeredCount})` },
+                ] as const
+              ).map((f) => (
                 <button
-                  key={group.label}
+                  key={f.id}
                   type="button"
-                  onClick={() => setSelectedQuestion(group.label)}
-                  className={`press-tactile inline-flex min-h-9 max-w-[200px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[0.75rem] font-extrabold cursor-pointer ${
-                    active
+                  onClick={() => setAnswerFilter(f.id)}
+                  className={`press-tactile min-h-8 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                    answerFilter === f.id
                       ? "border-violet-brand bg-violet-brand text-white"
+                      : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {/* ALL questions filter strip (includes 0-reply live questions!) */}
+            {questionGroups.length > 0 ? (
+              <div
+                className="mt-2 flex gap-1.5 overflow-x-auto pb-1"
+                role="group"
+                aria-label="Filter inbox by question"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedQuestion("__all__")}
+                  className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                    selectedQuestion === "__all__"
+                      ? "border-ink-primary bg-ink-primary text-white"
                       : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
                   }`}
                 >
-                  <span className="truncate">{group.label}</span>
-                  <span className="shrink-0 opacity-85">({group.count})</span>
+                  All questions ({questionGroups.length})
                 </button>
-              );
-            })}
-          </div>
+                {questionGroups.map((group) => {
+                  const active = selectedQuestion === group.label;
+                  return (
+                    <button
+                      key={group.label}
+                      type="button"
+                      onClick={() => setSelectedQuestion(group.label)}
+                      className={`press-tactile inline-flex min-h-8 max-w-[190px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                        active
+                          ? "border-violet-brand bg-violet-brand text-white"
+                          : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
+                      }`}
+                    >
+                      <span className="truncate">{group.label}</span>
+                      <span className="shrink-0 opacity-85">({group.count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </>
         ) : null}
 
         {statusNote ? (
           <p
             role="status"
             aria-live="polite"
-            className="mt-3 rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-success"
+            className="mt-3 rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2 text-[0.8125rem] font-bold text-success"
           >
             {statusNote}
           </p>
@@ -326,144 +537,331 @@ export function InboxList({
         {errorNote ? (
           <p
             role="alert"
-            className="mt-3 rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2.5 text-[0.8125rem] font-bold text-danger"
+            className="mt-3 rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2 text-[0.8125rem] font-bold text-danger"
           >
             {errorNote}
           </p>
         ) : null}
       </Card>
 
-      {messages.length === 0 ? (
-        <Card as="section" padding="lg" className="animate-hero-rise text-center">
-          <h2 className="text-[1.25rem] font-extrabold text-ink-primary">
-            No messages yet
-          </h2>
-          <p className="mx-auto mt-2 max-w-[26ch] text-[0.9375rem] text-ink-secondary">
-            Share a question card on your story to start receiving anonymous replies.
-          </p>
-          <div className="mt-5">
-            <Link
-              href="/my-link"
-              className={buttonClasses({
-                variant: "primary",
-                size: "lg",
-                fullWidth: true,
-              })}
-            >
-              Open Questions
-            </Link>
-          </div>
-        </Card>
-      ) : (
-        <ul className="flex flex-col gap-4" aria-label="Anonymous messages">
-          {visibleMessages.map((message) => {
-            const qLabel = (message.question_text || defaultQuestion).trim();
-            return (
-              <li key={message.id} className="animate-inbox-pop">
-                <Card
-                  as="article"
-                  padding="md"
-                  className={message.read ? "" : "ring-2 ring-violet-brand/35"}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-[0.75rem] font-extrabold ${
-                        message.read ? "text-ink-muted" : "text-violet-deep"
-                      }`}
-                    >
+      {tab === "qa" ? (
+        visibleMessages.length === 0 ? (
+          <Card as="section" padding="lg" className="animate-hero-rise text-center">
+            <h2 className="text-[1.125rem] font-extrabold text-ink-primary">
+              {messages.length === 0
+                ? "No replies yet"
+                : selectedQuestion !== "__all__"
+                ? "No replies for this question yet"
+                : `No ${answerFilter} replies`}
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-[28ch] text-[0.875rem] text-ink-secondary">
+              Share your question link or Story card to start collecting anonymous replies.
+            </p>
+            <div className="mt-4">
+              <Link
+                href="/my-link"
+                className={buttonClasses({
+                  variant: "primary",
+                  size: "md",
+                  fullWidth: true,
+                })}
+              >
+                Open Questions
+              </Link>
+            </div>
+          </Card>
+        ) : (
+          <ul className="flex flex-col gap-3.5" aria-label="Anonymous messages">
+            {visibleMessages.map((message) => {
+              const qLabel = (message.question_text || defaultQuestion).trim();
+              return (
+                <li key={message.id} className="animate-inbox-pop">
+                  <Card
+                    as="article"
+                    padding="md"
+                    className={message.read ? "" : "ring-2 ring-violet-brand/35"}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
-                        className={`h-2 w-2 rounded-full ${
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[0.6875rem] font-extrabold ${
                           message.read
-                            ? "bg-surface-border-strong"
-                            : "bg-coral-brand"
+                            ? "bg-success-bg text-success"
+                            : "bg-surface-tint text-violet-deep"
                         }`}
-                        aria-hidden="true"
-                      />
-                      {message.read ? "Read" : "Unread"}
-                    </span>
-                    <time
-                      dateTime={message.created_at}
-                      className="text-[0.75rem] font-semibold text-ink-muted"
-                    >
-                      {formatRelativeTime(message.created_at)}
-                    </time>
-                  </div>
-
-                  {/* Clean question label showing which question this reply belongs to */}
-                  <div className="mt-2.5 overflow-hidden rounded-2xl border border-surface-border">
-                    <div className="bg-surface-soft px-3.5 py-2 text-[0.75rem] font-extrabold text-violet-deep">
-                      Q: {qLabel}
+                      >
+                        {message.read ? "✓ Answered" : "● Unanswered"}
+                      </span>
+                      <time
+                        dateTime={message.created_at}
+                        className="text-[0.75rem] font-semibold text-ink-muted"
+                      >
+                        {formatRelativeTime(message.created_at)}
+                      </time>
                     </div>
-                    <p className="bg-white px-3.5 py-3 text-[1rem] leading-[1.45] font-bold text-ink-primary">
-                      {message.text}
+
+                    {/* Clean question label showing which question this reply belongs to */}
+                    <div className="mt-2.5 overflow-hidden rounded-2xl border border-surface-border">
+                      <div className="bg-surface-soft px-3.5 py-2 text-[0.75rem] font-extrabold text-violet-deep">
+                        Q: {qLabel}
+                      </div>
+                      <p className="bg-white px-3.5 py-3 text-[1rem] leading-[1.45] font-bold text-ink-primary">
+                        {message.text}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="md"
+                        fullWidth
+                        onClick={() => handleReplyAsStory(message)}
+                        disabled={busyId === message.id}
+                      >
+                        Reply as story card
+                      </Button>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="md"
+                          onClick={() => handleToggleAnswered(message)}
+                          disabled={busyId === message.id}
+                        >
+                          {message.read ? "Mark unanswered" : "Mark answered ✓"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="md"
+                          onClick={() =>
+                            openActionDialog({ type: "delete", message })
+                          }
+                          disabled={busyId === message.id}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="md"
+                          onClick={() =>
+                            openActionDialog({ type: "report", message })
+                          }
+                          disabled={busyId === message.id}
+                        >
+                          Report
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="md"
+                          onClick={() =>
+                            openActionDialog({ type: "block", message })
+                          }
+                          disabled={busyId === message.id}
+                        >
+                          Block sender
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      ) : (
+        /* Polls, Battles & This-or-That Tracking Report */
+        polls.length === 0 ? (
+          <Card as="section" padding="lg" className="text-center">
+            <h2 className="text-[1.125rem] font-extrabold text-ink-primary">
+              No polls or battles yet
+            </h2>
+            <p className="mt-1.5 text-[0.875rem] text-ink-secondary">
+              Launch a Movie Vote, Elimination Battle, or Chai vs Coffee duel to see live results here.
+            </p>
+            <div className="mt-4">
+              <Link
+                href="/games"
+                className={buttonClasses({
+                  variant: "primary",
+                  size: "md",
+                  fullWidth: true,
+                })}
+              >
+                Open Movies &amp; Party Games
+              </Link>
+            </div>
+          </Card>
+        ) : (
+          <ul className="flex flex-col gap-3.5" aria-label="Poll and battle reports">
+            {polls.map((game) => {
+              const isBattle = game.mode === "battle";
+              const total = game.options.reduce(
+                (sum, o) => sum + (o.eliminated_in_round ? 0 : o.vote_count),
+                0
+              );
+              const maxVotes = Math.max(
+                0,
+                ...game.options.map((o) =>
+                  o.eliminated_in_round ? 0 : o.vote_count
+                )
+              );
+              const countdown =
+                game.status === "active" ? formatCountdown(game.closes_at) : null;
+              const leader = game.options.find(
+                (o) =>
+                  (game.winner_option_id && o.id === game.winner_option_id) ||
+                  (!o.eliminated_in_round && maxVotes > 0 && o.vote_count === maxVotes)
+              );
+
+              return (
+                <li key={game.id} className="animate-inbox-pop">
+                  <Card as="article" padding="md">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[0.6875rem] font-extrabold ${
+                          game.status === "active"
+                            ? "bg-surface-tint text-violet-deep"
+                            : "bg-success-bg text-success"
+                        }`}
+                      >
+                        {isBattle ? `⚔️ Battle R${game.current_round}` : "📊 Vote"} ·{" "}
+                        {game.status === "active" ? "Live" : "Closed"}
+                      </span>
+                      <span className="text-[0.75rem] font-extrabold text-ink-primary">
+                        {total} {total === 1 ? "vote" : "votes"}
+                      </span>
+                    </div>
+
+                    <h2 className="mt-2 text-[1.0625rem] font-extrabold text-ink-primary">
+                      {game.title}
+                    </h2>
+                    <p className="mt-0.5 text-[0.75rem] font-semibold text-ink-secondary">
+                      {leader
+                        ? `${game.winner_option_id ? "Winner" : isBattle ? "Most voted out" : "Leading"}: ${leader.title} (${leader.vote_count})`
+                        : "Waiting for first vote"}
+                      {countdown ? ` · ⏱ ${countdown}` : ""}
                     </p>
-                  </div>
 
-                  <div className="mt-3.5 flex flex-col gap-2">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="md"
-                      fullWidth
-                      onClick={() => handleReplyAsStory(message)}
-                      disabled={busyId === message.id}
-                    >
-                      Reply as story card
-                    </Button>
+                    <ul className="mt-2.5 space-y-1.5">
+                      {game.options.map((opt) => {
+                        const isOut = Boolean(opt.eliminated_in_round);
+                        const pct =
+                          total > 0 && !isOut
+                            ? Math.round((opt.vote_count / total) * 100)
+                            : 0;
+                        const thumb = getPosterDisplayUrl(
+                          opt.poster_path,
+                          opt.custom_poster_url,
+                          "w92"
+                        );
+                        return (
+                          <li
+                            key={opt.id}
+                            className={`rounded-xl px-2.5 py-2 ${
+                              isOut ? "bg-surface-soft/60 opacity-60" : "bg-surface-soft"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 text-[0.8125rem] font-bold">
+                              {thumb ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  loading="lazy"
+                                  className="h-7 w-5 shrink-0 rounded-sm object-cover"
+                                />
+                              ) : null}
+                              <span
+                                className={`min-w-0 flex-1 truncate ${
+                                  isOut ? "line-through text-ink-muted" : "text-ink-primary"
+                                }`}
+                              >
+                                {opt.title}
+                              </span>
+                              <span className="shrink-0 text-[0.75rem] font-extrabold text-violet-deep">
+                                {isOut ? `OUT R${opt.eliminated_in_round}` : `${pct}% (${opt.vote_count})`}
+                              </span>
+                            </div>
+                            {!isOut ? (
+                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white">
+                                <div
+                                  className="vote-bar-fill h-full rounded-full bg-violet-brand"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
+                    {isBattle && game.round_history.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {game.round_history.map((h) => (
+                          <span
+                            key={`ih-${game.id}-${h.round}`}
+                            className="rounded-full bg-surface-soft px-2 py-0.5 text-[0.6875rem] font-bold text-ink-secondary"
+                          >
+                            R{h.round} out: {h.eliminated_title} ({h.votes})
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="mt-3 grid grid-cols-3 gap-1.5">
+                      <button
                         type="button"
-                        variant="secondary"
-                        size="md"
-                        onClick={() => handleToggleRead(message)}
-                        disabled={busyId === message.id}
-                      >
-                        {message.read ? "Mark unread" : "Mark read"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="md"
                         onClick={() =>
-                          openActionDialog({ type: "delete", message })
+                          setStoryPoll({
+                            slug: game.slug,
+                            title: game.title,
+                            description: game.description,
+                            category: game.category,
+                            mode: game.mode,
+                            status: game.status,
+                            current_round: game.current_round,
+                            winner_option_id: game.winner_option_id,
+                            round_history: game.round_history,
+                            options: game.options,
+                          })
                         }
-                        disabled={busyId === message.id}
+                        className="press-tactile min-h-9 rounded-full bg-violet-brand px-2 text-[0.6875rem] font-extrabold text-white cursor-pointer"
                       >
-                        Delete
-                      </Button>
+                        {game.status === "closed" ? "Winner card" : "Story card"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyQuick(
+                            game.slug,
+                            `${origin}/g/${game.slug}`,
+                            "Vote link copied!"
+                          )
+                        }
+                        className="press-tactile min-h-9 rounded-full bg-surface-soft px-2 text-[0.6875rem] font-extrabold text-ink-primary cursor-pointer"
+                      >
+                        {copiedKey === game.slug ? "Copied!" : "Copy link"}
+                      </button>
+                      <Link
+                        href="/games"
+                        className="inline-flex min-h-9 items-center justify-center rounded-full bg-ink-primary px-2 text-[0.6875rem] font-extrabold text-white"
+                      >
+                        Manage
+                      </Link>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        onClick={() =>
-                          openActionDialog({ type: "report", message })
-                        }
-                        disabled={busyId === message.id}
-                      >
-                        Report
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        onClick={() =>
-                          openActionDialog({ type: "block", message })
-                        }
-                        disabled={busyId === message.id}
-                      >
-                        Block sender
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        )
       )}
 
       <dialog
@@ -560,6 +958,13 @@ export function InboxList({
         questionText={(storyMessage?.question_text || defaultQuestion).trim()}
         onClose={() => setStoryMessage(null)}
         onExported={handleStoryExported}
+      />
+
+      <MovieStoryCardModal
+        open={storyPoll !== null}
+        username={username}
+        game={storyPoll}
+        onClose={() => setStoryPoll(null)}
       />
     </div>
   );
