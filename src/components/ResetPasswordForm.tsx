@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
@@ -9,7 +8,6 @@ import { createClient } from "@/lib/supabase/client";
 import { resetPasswordSchema } from "@/lib/validation";
 
 export function ResetPasswordForm() {
-  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,9 +45,9 @@ export function ResetPasswordForm() {
         return;
       }
 
-      router.push("/my-link");
-      router.refresh();
-    } finally {
+      window.location.assign("/my-link");
+    } catch {
+      setFormError("Network error while saving your password. Please try again.");
       setSubmitting(false);
     }
   }

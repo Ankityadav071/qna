@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldTextarea } from "@/components/Field";
@@ -27,7 +26,6 @@ export function SetupCard({
   initialPromptIcon,
   initialPromptImageUrl,
 }: SetupCardProps) {
-  const router = useRouter();
   const [prompt, setPrompt] = useState(initialPrompt);
   const [promptIcon, setPromptIcon] = useState<PromptIconId>(
     (initialPromptIcon as PromptIconId) || "spark"
@@ -87,8 +85,7 @@ export function SetupCard({
         return;
       }
 
-      router.push("/my-link");
-      router.refresh();
+      window.location.assign("/my-link");
     } catch {
       setError("Network issue. Please try again.");
       setSaving(false);

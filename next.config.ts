@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Disable cacheComponents/partialPrefetching because Supabase SSR calls Date.now()
+  // inside __loadSession(), which throws blocking-prerender-current-time on auth routes.
   turbopack: {
     rules: {
       "*.css": {
@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/(.*)",
+        source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },

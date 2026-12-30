@@ -2,8 +2,9 @@ import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
 import { buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { LandingNoteCard } from "@/components/LandingNoteCard";
 import { LegalFooter } from "@/components/LegalFooter";
-import { BRAND_NAME, SAMPLE_PREVIEW_NOTES } from "@/lib/brand";
+import { BRAND_NAME } from "@/lib/brand";
 
 export default function Home() {
   return (
@@ -19,23 +20,7 @@ export default function Home() {
       </header>
 
       <main className="flex flex-1 flex-col items-stretch justify-center py-2">
-        <div
-          className="note-slip animate-note-in relative z-0 mx-3 -mb-3 px-5 pt-4 pb-6"
-          aria-hidden="true"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[0.75rem] font-extrabold tracking-[0.02em] text-violet-deep">
-              <span className="inline-block h-2 w-2 rounded-full bg-amber-brand" />
-              anon note
-            </span>
-            <span className="text-[0.75rem] font-semibold text-ink-muted">
-              example
-            </span>
-          </div>
-          <p className="mt-2 text-[0.9375rem] leading-[1.45] font-bold text-ink-primary">
-            “{SAMPLE_PREVIEW_NOTES[0]}”
-          </p>
-        </div>
+        <LandingNoteCard />
 
         <Card as="section" padding="lg" className="animate-hero-rise relative z-10 text-center">
           <h1 className="text-hero text-ink-primary">
@@ -77,7 +62,7 @@ export default function Home() {
           </div>
 
           <p className="mt-4 text-[0.8125rem] font-semibold text-ink-muted">
-            Free · 18+ · No “who sent it” gimmicks
+            Free · 18+ · Optional movie vote games
           </p>
         </Card>
       </main>

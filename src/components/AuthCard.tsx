@@ -182,15 +182,16 @@ export function AuthCard() {
       }
 
       if (data.session) {
-        router.push("/setup");
-        router.refresh();
+        window.location.assign("/setup");
         return;
       }
 
       setNotice(
         `Check ${parsed.data.email} to confirm @${parsed.data.username}. Once confirmed, you’ll set up your question and icon.`
       );
-    } finally {
+      setSubmitting(false);
+    } catch {
+      setFormError("Network error while creating your account. Please try again.");
       setSubmitting(false);
     }
   }
@@ -215,19 +216,26 @@ export function AuthCard() {
     setSubmitting(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: parsed.data.email,
         password: parsed.data.password,
       });
 
-      if (error) {
-        setFormError("Email or password didn't match. Try again or reset your password.");
+      if (error || !data.session) {
+        const msg = error?.message?.toLowerCase() || "";
+        if (msg.includes("email not confirmed")) {
+          setFormError("Please confirm your email first, then try signing in again.");
+        } else {
+          setFormError("Email or password didn't match. Try again or reset your password.");
+        }
+        setSubmitting(false);
         return;
       }
 
-      router.push("/my-link");
-      router.refresh();
-    } finally {
+      // Full navigation ensures fresh Supabase auth cookies reach proxy.ts and /my-link.
+      window.location.assign("/my-link");
+    } catch {
+      setFormError("Network error while signing in. Please try again.");
       setSubmitting(false);
     }
   }
@@ -257,6 +265,8 @@ export function AuthCard() {
       setNotice(
         "If an account exists for that email, a password reset link is on its way. Sign in afterward to view your @username."
       );
+    } catch {
+      setFormError("Network error while sending the reset link. Please try again.");
     } finally {
       setSubmitting(false);
     }
