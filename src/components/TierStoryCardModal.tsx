@@ -11,6 +11,12 @@ import {
 } from "@/lib/story-card";
 import { isRankingList, type TierRow } from "@/lib/tier-list";
 import { renderTierListBlob } from "@/lib/tier-story-card";
+import {
+  blobToShareFile,
+  isLikelyInAppBrowser,
+  shareStoryFileSync,
+  triggerBlobDownload,
+} from "@/lib/story-share";
 
 interface TierStoryCardModalProps {
   open: boolean;
@@ -39,6 +45,7 @@ export function TierStoryCardModal({
   const [theme, setTheme] = useState<StoryThemeId>(initialTheme);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -54,9 +61,40 @@ export function TierStoryCardModal({
   const rankingMode = isRankingList(tiers);
   const activeTheme = getStoryTheme(theme);
   const isDark = activeTheme.isDark;
+  const keepPngForShare = Boolean(activeTheme.isTransparent);
   const filename = rankingMode
     ? `ranking-${username}.png`
     : `tier-list-${username}.png`;
+  const renderKey = `${username}|${title}|${subtitle || ""}|${theme}|${tiers
+    .map((r) => `${r.id}:${r.label}:${(r.items || []).map((i) => i.id).join(",")}`)
+    .join(";")}`;
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const rawBlob = await renderTierListBlob({
+          username,
+          title,
+          subtitle,
+          tiers,
+          theme,
+        });
+        if (cancelled) return;
+        const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
+        if (!cancelled) {
+          preparedRef.current = { key: renderKey, file, rawBlob };
+        }
+      } catch {
+        // Fallback renders on demand
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, renderKey, username, title, subtitle, tiers, theme, filename, keepPngForShare]);
 
   function pickTheme(id: StoryThemeId) {
     setTheme(id);
@@ -67,23 +105,18 @@ export function TierStoryCardModal({
     setBusy(true);
     setFeedback("");
     try {
-      const blob = await renderTierListBlob({
-        username,
-        title,
-        subtitle,
-        tiers,
-        theme,
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const cached = preparedRef.current;
+      const rawBlob =
+        cached?.key === renderKey
+          ? cached.rawBlob
+          : await renderTierListBlob({ username, title, subtitle, tiers, theme });
+      triggerBlobDownload(rawBlob, filename);
       setFeedback(
-        rankingMode ? "Ranking Story PNG downloaded!" : "Tier List Story PNG downloaded!"
+        activeTheme.isTransparent
+          ? "Transparent PNG saved! Add it over your photo in Instagram Story via Sticker."
+          : rankingMode
+          ? "Ranking Story PNG downloaded!"
+          : "Tier List Story PNG downloaded!"
       );
     } catch {
       setFeedback("Could not export image.");
@@ -93,27 +126,41 @@ export function TierStoryCardModal({
   }
 
   async function handleShare() {
-    setBusy(true);
     setFeedback("");
+    const cached = preparedRef.current;
+    if (cached && cached.key === renderKey) {
+      const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
+      if (outcome.status === "shared") {
+        setFeedback("Shared!");
+      } else if (outcome.status === "downloaded") {
+        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+      } else if (outcome.status === "retry_ready") {
+        setFeedback("Card ready! Tap Share to Story again.");
+      }
+      return;
+    }
+
+    setBusy(true);
     try {
-      const blob = await renderTierListBlob({
+      const rawBlob = await renderTierListBlob({
         username,
         title,
         subtitle,
         tiers,
         theme,
       });
-      const file = new File([blob], filename, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title });
+      const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
+      preparedRef.current = { key: renderKey, file, rawBlob };
+      const outcome = await shareStoryFileSync(file, rawBlob);
+      if (outcome.status === "shared") {
         setFeedback("Shared!");
-      } else {
-        await handleDownload();
+      } else if (outcome.status === "downloaded") {
+        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+      } else if (outcome.status === "retry_ready") {
+        setFeedback("Card ready! Tap Share to Story again.");
       }
-    } catch (err) {
-      if ((err as { name?: string })?.name !== "AbortError") {
-        setFeedback("Sharing unavailable—tap Download PNG instead.");
-      }
+    } catch {
+      setFeedback("Sharing unavailable—tap Download PNG instead.");
     } finally {
       setBusy(false);
     }
@@ -321,6 +368,16 @@ export function TierStoryCardModal({
               </Button>
             ) : null}
           </div>
+
+          {activeTheme.isTransparent ? (
+            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
+              Tip: Transparent PNG works best via <span className="font-extrabold">Download PNG</span> → Instagram Sticker tool.
+            </p>
+          ) : isLikelyInAppBrowser() ? (
+            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
+              Tip: Inside an app browser, tap <span className="font-extrabold">Download PNG</span> or open in Chrome/Safari to share to Story.
+            </p>
+          ) : null}
 
           {feedback ? (
             <p

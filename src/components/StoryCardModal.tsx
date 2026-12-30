@@ -10,6 +10,12 @@ import {
   renderStoryCardBlob,
   type StoryThemeId,
 } from "@/lib/story-card";
+import {
+  blobToShareFile,
+  isLikelyInAppBrowser,
+  shareStoryFileSync,
+  triggerBlobDownload,
+} from "@/lib/story-share";
 
 interface StoryCardModalProps {
   open: boolean;
@@ -70,6 +76,7 @@ export function StoryCardModal({
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
 
   const editableQuestion = questionOverride ?? (questionText || "");
 
@@ -94,6 +101,7 @@ export function StoryCardModal({
 
   const activeTheme = getStoryTheme(theme);
   const isDarkTheme = activeTheme.isDark;
+  const keepPngForShare = Boolean(activeTheme.isTransparent);
   const activeReply = kind === "reply" && includeReplyBox ? replyText.trim() : "";
   const shownQuestion = kind === "reply" ? editableQuestion.trim() : "";
 
@@ -101,6 +109,74 @@ export function StoryCardModal({
     kind === "share"
       ? `qna-story-${username}.png`
       : `qna-reply-${username}.png`;
+
+  const renderKey = [
+    kind,
+    username,
+    text,
+    shownQuestion,
+    activeReply,
+    theme,
+    promptImageUrl || "",
+    customBgUrl || "",
+    bgDim.toFixed(2),
+    posX.toFixed(2),
+    posY.toFixed(2),
+    cardScale.toFixed(2),
+  ].join("|");
+
+  // Pre-render the share File so tapping "Share to Story" calls navigator.share()
+  // synchronously inside the user gesture (critical for Android Instagram & iOS Safari).
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const rawBlob = await renderStoryCardBlob({
+          kind,
+          username,
+          text,
+          questionText: shownQuestion || undefined,
+          replyText: activeReply,
+          theme,
+          promptImageUrl,
+          backgroundImageUrl: customBgUrl,
+          backgroundDim: bgDim,
+          posX,
+          posY,
+          cardScale,
+        });
+        if (cancelled) return;
+        const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
+        if (!cancelled) {
+          preparedRef.current = { key: renderKey, file, rawBlob };
+        }
+      } catch {
+        // Fallback renders on demand if pre-render fails
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    open,
+    renderKey,
+    kind,
+    username,
+    text,
+    shownQuestion,
+    activeReply,
+    theme,
+    promptImageUrl,
+    customBgUrl,
+    bgDim,
+    posX,
+    posY,
+    cardScale,
+    filename,
+    keepPngForShare,
+  ]);
 
   function handleBgFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -164,16 +240,14 @@ export function StoryCardModal({
     setBusy(true);
     setFeedback("");
     try {
-      const blob = await buildBlob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setFeedback("Story PNG downloaded!");
+      const cached = preparedRef.current;
+      const rawBlob = cached?.key === renderKey ? cached.rawBlob : await buildBlob();
+      triggerBlobDownload(rawBlob, filename);
+      setFeedback(
+        activeTheme.isTransparent
+          ? "Transparent PNG saved! Add it over your photo in Instagram Story via Sticker."
+          : "Story PNG downloaded!"
+      );
       onExported?.();
     } catch {
       setFeedback("Could not export image in this browser.");
@@ -183,25 +257,40 @@ export function StoryCardModal({
   }
 
   async function handleShare() {
-    setBusy(true);
     setFeedback("");
-    try {
-      const blob = await buildBlob();
-      const file = new File([blob], filename, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: kind === "share" ? "My Q&A story card" : "Q&A reply story",
-        });
+    const cached = preparedRef.current;
+    if (cached && cached.key === renderKey) {
+      // Fire synchronously inside the tap gesture — zero awaits before navigator.share().
+      const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
+      if (outcome.status === "shared") {
         setFeedback("Shared!");
         onExported?.();
-      } else {
-        await handleDownload();
+      } else if (outcome.status === "downloaded") {
+        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        onExported?.();
+      } else if (outcome.status === "retry_ready") {
+        setFeedback("Card ready! Tap Share to Story again.");
       }
-    } catch (err) {
-      if ((err as { name?: string })?.name !== "AbortError") {
-        setFeedback("Sharing unavailable here—tap Download PNG instead.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const rawBlob = await buildBlob();
+      const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
+      preparedRef.current = { key: renderKey, file, rawBlob };
+      const outcome = await shareStoryFileSync(file, rawBlob);
+      if (outcome.status === "shared") {
+        setFeedback("Shared!");
+        onExported?.();
+      } else if (outcome.status === "downloaded") {
+        setFeedback("Direct share isn’t supported here—card downloaded instead!");
+        onExported?.();
+      } else if (outcome.status === "retry_ready") {
+        setFeedback("Card ready! Tap Share to Story again.");
       }
+    } catch {
+      setFeedback("Sharing unavailable here—tap Download PNG instead.");
     } finally {
       setBusy(false);
     }
@@ -595,6 +684,16 @@ export function StoryCardModal({
               </Button>
             ) : null}
           </div>
+
+          {activeTheme.isTransparent ? (
+            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
+              Tip: Transparent PNG works best via <span className="font-extrabold">Download PNG</span> → Instagram Sticker tool.
+            </p>
+          ) : isLikelyInAppBrowser() ? (
+            <p className="mt-2 text-[0.75rem] font-semibold text-ink-secondary">
+              Tip: Inside an app browser, tap <span className="font-extrabold">Download PNG</span> or open in Chrome/Safari to share to Story.
+            </p>
+          ) : null}
 
           {feedback ? (
             <p
