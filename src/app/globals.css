@@ -132,6 +132,10 @@ body::before {
   min-inline-size: var(--target-size);
 }
 
+:where(a, button, summary, [role="button"], [role="tab"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+
 :where(a, code) {
   overflow-wrap: anywhere;
 }
@@ -166,7 +170,9 @@ p, li {
 .brand-card {
   background-color: var(--surface-card);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.72),
+    var(--shadow-card);
 }
 
 @media (forced-colors: active) {

@@ -437,15 +437,30 @@ export function InboxList({
                 : `${polls.length} polls · ${totalPollVotes} votes`}
             </p>
           </div>
-          <Button
+          <button
             type="button"
-            variant="secondary"
-            size="md"
             onClick={handleRefresh}
             disabled={refreshing}
+            aria-label={refreshing ? "Refreshing inbox" : "Refresh inbox"}
+            className="press-tactile inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-surface-border-strong bg-surface-soft px-3.5 text-[0.8125rem] font-extrabold text-ink-primary hover:bg-[#eee8f9] disabled:opacity-60 cursor-pointer"
           >
-            {refreshing ? "Refreshing..." : "Refresh"}
-          </Button>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={refreshing ? "motion-safe:animate-spin" : ""}
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
+            </svg>
+            <span>{refreshing ? "Syncing" : "Refresh"}</span>
+          </button>
         </div>
 
         {/* Clean 2-tab switcher inside Inbox */}
@@ -485,7 +500,7 @@ export function InboxList({
         {tab === "qa" ? (
           <>
             {/* Answered / Unanswered filter */}
-            <div className="mt-3 flex gap-1.5" role="group" aria-label="Filter by answer status">
+            <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by answer status">
               {(
                 [
                   { id: "all", label: `All (${messages.length})` },
@@ -496,10 +511,11 @@ export function InboxList({
                 <button
                   key={f.id}
                   type="button"
+                  aria-pressed={answerFilter === f.id}
                   onClick={() => setAnswerFilter(f.id)}
                   className={`press-tactile min-h-8 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
                     answerFilter === f.id
-                      ? "border-violet-brand bg-violet-brand text-white"
+                      ? "border-violet-brand bg-violet-brand text-white shadow-xs"
                       : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
                   }`}
                 >
@@ -511,14 +527,15 @@ export function InboxList({
             {/* ALL questions filter strip (includes 0-reply live questions!) */}
             {questionGroups.length > 0 ? (
               <div
-                className="mt-2 flex gap-1.5 overflow-x-auto pb-1"
+                className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto pb-1 snap-x"
                 role="group"
                 aria-label="Filter inbox by question"
               >
                 <button
                   type="button"
+                  aria-pressed={selectedQuestion === "__all__"}
                   onClick={() => setSelectedQuestion("__all__")}
-                  className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                  className={`press-tactile inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold snap-start cursor-pointer ${
                     selectedQuestion === "__all__"
                       ? "border-ink-primary bg-ink-primary text-white"
                       : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
@@ -532,8 +549,9 @@ export function InboxList({
                     <button
                       key={group.label}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setSelectedQuestion(group.label)}
-                      className={`press-tactile inline-flex min-h-8 max-w-[190px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold cursor-pointer ${
+                      className={`press-tactile inline-flex min-h-8 max-w-[190px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[0.6875rem] font-extrabold snap-start cursor-pointer ${
                         active
                           ? "border-violet-brand bg-violet-brand text-white"
                           : "border-surface-border bg-surface-soft text-ink-secondary hover:bg-[#eee8f9]"
@@ -553,7 +571,7 @@ export function InboxList({
           <p
             role="status"
             aria-live="polite"
-            className="mt-3 rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2 text-[0.8125rem] font-bold text-success"
+            className="animate-pop-badge mt-3 rounded-2xl border border-success/40 bg-success-bg px-3.5 py-2 text-[0.8125rem] font-bold text-success"
           >
             {statusNote}
           </p>
@@ -562,7 +580,7 @@ export function InboxList({
         {errorNote ? (
           <p
             role="alert"
-            className="mt-3 rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2 text-[0.8125rem] font-bold text-danger"
+            className="animate-pop-badge mt-3 rounded-2xl border border-danger/50 bg-danger-bg px-3.5 py-2 text-[0.8125rem] font-bold text-danger"
           >
             {errorNote}
           </p>
@@ -614,7 +632,32 @@ export function InboxList({
                             : "bg-surface-tint text-violet-deep"
                         }`}
                       >
-                        {message.read ? "✓ Answered" : "● Unanswered"}
+                        {message.read ? (
+                          <>
+                            <svg
+                              width="11"
+                              height="11"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                            <span>Answered</span>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-violet-brand"
+                              aria-hidden="true"
+                            />
+                            <span>Unanswered</span>
+                          </>
+                        )}
                       </span>
                       <time
                         dateTime={message.created_at}

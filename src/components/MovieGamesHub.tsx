@@ -924,7 +924,7 @@ export function MovieGamesHub({
                   <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-secondary">
                     Trending this week · tap to add
                   </span>
-                  <div className="flex gap-2 overflow-x-auto pb-1.5">
+                  <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1.5 snap-x">
                     {trending.map((movie) => {
                       const alreadyAdded = drafts.some(
                         (d) =>
@@ -1249,7 +1249,7 @@ export function MovieGamesHub({
                 <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
                   {mode === "battle" ? "Auto-advance each round" : "Close voting"}
                 </span>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 snap-x">
                   {TIMER_PRESETS.map((preset) => {
                     const active = timerMinutes === preset.minutes;
                     return (
@@ -1257,7 +1257,7 @@ export function MovieGamesHub({
                         key={preset.minutes}
                         type="button"
                         onClick={() => setTimerMinutes(preset.minutes)}
-                        className={`press-tactile shrink-0 min-h-11 rounded-full border px-3.5 text-[0.8125rem] font-extrabold cursor-pointer ${
+                        className={`press-tactile shrink-0 min-h-11 rounded-full border px-3.5 text-[0.8125rem] font-extrabold snap-start cursor-pointer ${
                           active
                             ? "border-violet-brand bg-violet-brand text-white"
                             : "border-surface-border bg-white text-ink-secondary hover:bg-[#eee8f9]"
@@ -1274,7 +1274,7 @@ export function MovieGamesHub({
                 <span className="mb-1.5 block text-[0.8125rem] font-extrabold text-ink-primary">
                   Topic tag (optional)
                 </span>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 snap-x">
                   {TOPIC_CATEGORIES.map((cat) => {
                     const selected = category === cat.id;
                     return (
@@ -1466,7 +1466,7 @@ export function MovieGamesHub({
                         aria-label="Edit poll description"
                         className="w-full rounded-xl border border-surface-border-strong bg-white px-3 py-2 text-[1rem] font-medium text-ink-primary placeholder:text-ink-muted/75 focus:border-violet-brand focus:outline-none"
                       />
-                      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5 snap-x">
                         {TOPIC_CATEGORIES.map((c) => (
                           <button
                             key={`edit-cat-${c.id}`}

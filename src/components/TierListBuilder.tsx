@@ -1581,7 +1581,7 @@ export function TierListBuilder({
         </div>
 
         {trending.length > 0 ? (
-          <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
+          <div className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1 snap-x">
             {trending.map((m) => (
               <button
                 key={`tt-${m.tmdb_id}`}
