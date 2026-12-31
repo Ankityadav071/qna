@@ -6,6 +6,7 @@ import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { SettingsCard } from "@/components/SettingsCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME, DEFAULT_PROMPT } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 
@@ -70,6 +71,7 @@ export default function SettingsPage() {
                 <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                   Loading settings…
                 </p>
+                <SlowLoadHint />
               </Card>
             </>
           }

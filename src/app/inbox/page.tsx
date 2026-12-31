@@ -7,6 +7,7 @@ import { Card } from "@/components/Card";
 import { InboxList, type InboxPollReport, type InboxQuestionRef } from "@/components/InboxList";
 import { LegalFooter } from "@/components/LegalFooter";
 import { QueryErrorCard } from "@/components/QueryErrorCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 import {
   MOVIE_GAME_OPTIONS_EMBED,
@@ -174,10 +175,13 @@ export default function InboxPage() {
             <>
               <AppTabs active="inbox" />
               <Card padding="lg" className="flex flex-col gap-3">
-                <div className="h-6 w-1/2 rounded-xl bg-surface-soft" />
-                <div className="h-12 w-full rounded-full bg-surface-soft" />
-                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
-                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                <div className="flex flex-col gap-3 motion-safe:animate-pulse">
+                  <div className="h-6 w-1/2 rounded-xl bg-surface-soft" />
+                  <div className="h-12 w-full rounded-full bg-surface-soft" />
+                  <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                  <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                </div>
+                <SlowLoadHint />
               </Card>
             </>
           }

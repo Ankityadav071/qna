@@ -6,6 +6,7 @@ import { AppTabs } from "@/components/AppTabs";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { QueryErrorCard } from "@/components/QueryErrorCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { TierListBuilder } from "@/components/TierListBuilder";
 import { BRAND_NAME } from "@/lib/brand";
 import type { StoryThemeId } from "@/lib/story-card";
@@ -118,9 +119,12 @@ export default function TiersPage() {
             <>
               <AppTabs active="tiers" />
               <Card padding="lg" className="flex flex-col gap-3">
-                <div className="h-11 w-full rounded-full bg-surface-soft" />
-                <div className="h-24 w-full rounded-2xl bg-surface-soft" />
-                <div className="h-24 w-full rounded-2xl bg-surface-soft" />
+                <div className="flex flex-col gap-3 motion-safe:animate-pulse">
+                  <div className="h-11 w-full rounded-full bg-surface-soft" />
+                  <div className="h-24 w-full rounded-2xl bg-surface-soft" />
+                  <div className="h-24 w-full rounded-2xl bg-surface-soft" />
+                </div>
+                <SlowLoadHint />
               </Card>
             </>
           }

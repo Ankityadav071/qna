@@ -8,6 +8,7 @@ import { Card } from "@/components/Card";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { LegalFooter } from "@/components/LegalFooter";
 import { PromptBadge } from "@/components/PromptBadge";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 import { getPosterDisplayUrl } from "@/lib/movie-games";
 import { getStoryTheme, type StoryThemeId } from "@/lib/story-card";
@@ -323,6 +324,7 @@ export default function PublicTierPage({ params }: TierPageProps) {
               <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                 Loading…
               </p>
+              <SlowLoadHint />
             </Card>
           }
         >

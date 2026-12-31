@@ -12,6 +12,7 @@ import {
   type OwnedQuestion,
 } from "@/components/MyLinkCard";
 import { QueryErrorCard } from "@/components/QueryErrorCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME, DEFAULT_PROMPT } from "@/lib/brand";
 import {
   MOVIE_GAME_OPTIONS_EMBED,
@@ -197,10 +198,13 @@ export default function MyLinkPage() {
             <>
               <AppTabs active="my-link" />
               <Card padding="lg" className="flex flex-col gap-3">
-                <div className="h-4 w-28 rounded-full bg-surface-soft" />
-                <div className="h-20 w-full rounded-2xl bg-surface-soft" />
-                <div className="h-12 w-full rounded-full bg-surface-soft" />
-                <div className="h-12 w-full rounded-2xl bg-surface-soft" />
+                <div className="flex flex-col gap-3 motion-safe:animate-pulse">
+                  <div className="h-4 w-28 rounded-full bg-surface-soft" />
+                  <div className="h-20 w-full rounded-2xl bg-surface-soft" />
+                  <div className="h-12 w-full rounded-full bg-surface-soft" />
+                  <div className="h-12 w-full rounded-2xl bg-surface-soft" />
+                </div>
+                <SlowLoadHint />
               </Card>
             </>
           }

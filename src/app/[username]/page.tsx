@@ -6,6 +6,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { SendMessageCard } from "@/components/SendMessageCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME, DEFAULT_PROMPT } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { isValidUsername, normalizeUsername } from "@/lib/validation";
@@ -230,6 +231,7 @@ export default function SendPage({ params, searchParams }: SendPageProps) {
               <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                 Loading prompt…
               </p>
+              <SlowLoadHint />
             </Card>
           }
         >

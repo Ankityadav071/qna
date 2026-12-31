@@ -8,6 +8,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 import { GamesShell } from "@/components/GamesShell";
 import type { OwnedMovieGame } from "@/components/MovieGamesHub";
 import { QueryErrorCard } from "@/components/QueryErrorCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 import {
   MOVIE_GAME_OPTIONS_EMBED,
@@ -130,11 +131,14 @@ export default function GamesPage() {
             <>
               <AppTabs active="games" />
               <Card padding="lg" className="flex flex-col gap-3">
-                <div className="h-4 w-28 rounded-full bg-surface-soft" />
-                <div className="h-7 w-2/3 rounded-xl bg-surface-soft" />
-                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
-                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
-                <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                <div className="flex flex-col gap-3 motion-safe:animate-pulse">
+                  <div className="h-4 w-28 rounded-full bg-surface-soft" />
+                  <div className="h-7 w-2/3 rounded-xl bg-surface-soft" />
+                  <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                  <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                  <div className="h-14 w-full rounded-2xl bg-surface-soft" />
+                </div>
+                <SlowLoadHint />
               </Card>
             </>
           }

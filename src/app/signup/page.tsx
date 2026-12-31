@@ -5,6 +5,7 @@ import { AuthCard } from "@/components/AuthCard";
 import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -32,6 +33,7 @@ export default function SignupPage() {
               <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                 Loading account form…
               </p>
+              <SlowLoadHint />
             </Card>
           }
         >

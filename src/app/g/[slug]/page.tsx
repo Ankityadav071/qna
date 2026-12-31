@@ -6,6 +6,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { MovieVoteClient, type PublicMovieOption } from "@/components/MovieVoteClient";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 import type { RoundHistoryEntry } from "@/lib/movie-games";
 import { createClient } from "@/lib/supabase/server";
@@ -154,6 +155,7 @@ export default function MovieGamePage({ params }: GamePageProps) {
               <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                 Loading movie vote…
               </p>
+              <SlowLoadHint />
             </Card>
           }
         >

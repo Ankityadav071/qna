@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { LegalFooter } from "@/components/LegalFooter";
 import { QueryErrorCard } from "@/components/QueryErrorCard";
+import { SlowLoadHint } from "@/components/SlowLoadHint";
 import { BRAND_NAME } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 
@@ -153,6 +154,7 @@ export default function ReportsPage() {
               <p className="text-[0.9375rem] font-semibold text-ink-secondary">
                 Loading reports…
               </p>
+              <SlowLoadHint />
             </Card>
           }
         >
