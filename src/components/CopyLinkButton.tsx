@@ -6,31 +6,53 @@ import { buttonClasses } from "@/components/Button";
 export function CopyLinkButton({
   label = "Share link",
   copiedLabel = "Link copied!",
+  shareTitle,
   variant = "secondary",
 }: {
   label?: string;
   copiedLabel?: string;
+  shareTitle?: string;
   variant?: "primary" | "secondary" | "ghost";
 }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
 
-  async function handleCopy() {
+  async function handleShareOrCopy() {
+    const url = window.location.href;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          url,
+          title: shareTitle || document.title,
+        });
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") {
+          return;
+        }
+      }
+    }
+
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(url);
+      setStatus("copied");
+      window.setTimeout(() => setStatus("idle"), 1800);
     } catch {
-      setCopied(false);
+      setStatus("error");
+      window.setTimeout(() => setStatus("idle"), 2400);
     }
   }
 
   return (
     <button
       type="button"
-      onClick={handleCopy}
+      onClick={handleShareOrCopy}
       className={buttonClasses({ variant, size: "md", fullWidth: true })}
     >
-      {copied ? copiedLabel : label}
+      {status === "copied"
+        ? copiedLabel
+        : status === "error"
+        ? "Could not copy link"
+        : label}
     </button>
   );
 }

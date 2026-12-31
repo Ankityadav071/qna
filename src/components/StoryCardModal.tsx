@@ -354,7 +354,7 @@ export function StoryCardModal({
             ) : null}
 
             {/* Classic top brand pill */}
-            <div className="pointer-events-none absolute inset-x-0 top-3.5 flex justify-center">
+            <div className="pointer-events-none absolute inset-x-0 top-[11%] flex justify-center">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[0.625rem] font-extrabold text-ink-primary shadow-sm">
                 <span
                   className="inline-block h-2 w-2 rounded-full"

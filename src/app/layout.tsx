@@ -29,6 +29,11 @@ export const metadata: Metadata = {
     description:
       "Anonymous notes, live movie polls, viral party games, and shareable tier rankings.",
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: BRAND_NAME,
+  },
 };
 
 export const viewport: Viewport = {

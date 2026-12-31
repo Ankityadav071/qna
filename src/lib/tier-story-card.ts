@@ -125,9 +125,9 @@ export async function renderTierListBlob({
     }
   }
 
-  // Brand pill
+  // Brand pill (safe below Instagram top chrome & Suggested audio bar)
   ctx.fillStyle = theme.accentPillBg ?? "#FFFFFF";
-  drawRoundedRect(ctx, 290, 108, 500, 72, 36);
+  drawRoundedRect(ctx, 290, 216, 500, 72, 36);
   ctx.fill();
   ctx.fillStyle = "#181126";
   ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
@@ -136,18 +136,18 @@ export async function renderTierListBlob({
   ctx.fillText(
     `${BRAND_NAME} · ${rankingMode ? "Top Ranking" : "Tier List"}`,
     width / 2,
-    145
+    253
   );
 
   // Title header (with frosted pill on Transparent theme so text stays readable over any photo)
   if (theme.isTransparent) {
     ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-    drawRoundedRect(ctx, 96, 198, width - 192, 134, 34);
+    drawRoundedRect(ctx, 96, 304, width - 192, 128, 34);
     ctx.fill();
   }
   ctx.fillStyle = isDark ? "#FFFFFF" : "#181126";
   ctx.font = "800 50px 'Plus Jakarta Sans', system-ui, sans-serif";
-  ctx.fillText(truncateText(ctx, title, width - 140), width / 2, 246);
+  ctx.fillText(truncateText(ctx, title, width - 140), width / 2, 350);
 
   ctx.fillStyle = theme.footerInk;
   ctx.font = "700 28px 'Plus Jakarta Sans', system-ui, sans-serif";
@@ -156,13 +156,13 @@ export async function renderTierListBlob({
       ? truncateText(ctx, subtitle.trim(), width - 160)
       : `Ranked by @${username}`,
     width / 2,
-    302
+    402
   );
 
   const boardX = 56;
-  const boardY = 356;
+  const boardY = 446;
   const boardW = width - boardX * 2;
-  const boardH = 1320;
+  const boardH = 1236;
 
   // Board container (translucent dark card so theme shines around & subtly through)
   ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.88)" : "rgba(24, 17, 38, 0.86)";

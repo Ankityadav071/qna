@@ -312,7 +312,7 @@ function drawBrandBadge(
   const pillW = Math.max(248, Math.round(padX * 2 + iconWidth + gap + textWidth));
   const pillH = 92;
   const pillX = (width - pillW) / 2;
-  const pillY = 196;
+  const pillY = 264;
 
   ctx.fillStyle = "#FFFFFF";
   ctx.shadowColor = "rgba(24, 17, 38, 0.22)";

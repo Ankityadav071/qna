@@ -286,6 +286,7 @@ async function PublicTierLoader({
         <CopyLinkButton
           label={rankingMode ? "Share this ranking" : "Share this tier list"}
           copiedLabel="Link copied!"
+          shareTitle={list.title}
         />
         <Link
           href="/tiers"

@@ -203,10 +203,16 @@ export function SendMessageCard({
             label="Your anonymous message"
             rows={4}
             maxLength={300}
+            autoComplete="off"
             value={text}
             onChange={(e) => {
               setText(e.target.value);
               if (error) setError("");
+            }}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !submitting) {
+                e.currentTarget.form?.requestSubmit();
+              }
             }}
             currentLength={text.length}
             placeholder="Say something honest, kind, or funny..."

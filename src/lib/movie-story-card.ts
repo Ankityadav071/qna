@@ -214,13 +214,13 @@ export async function renderMovieBattleBlob({
   const cardX = isClassicList ? 80 : 64;
   const cardW = width - cardX * 2;
   const classicHeaderH = hasDesc ? 268 : 230;
-  const classicCardH = Math.min(1180, Math.max(540, classicHeaderH + listContentH + 62));
-  const cardH = isClassicList ? classicCardH : 1190;
+  const classicCardH = Math.min(1120, Math.max(540, classicHeaderH + listContentH + 62));
+  const cardH = isClassicList ? classicCardH : 1126;
   const cardY = isClassicList
-    ? Math.max(296, Math.round((1390 - classicCardH) / 2) + 120)
-    : 242;
+    ? Math.max(336, Math.round((1410 - classicCardH) / 2) + 120)
+    : 324;
 
-  const pillY = isClassicList ? Math.max(120, cardY - 110) : 162;
+  const pillY = isClassicList ? Math.max(250, cardY - 78) : 258;
 
   // Top brand pill
   ctx.font = isClassicList
