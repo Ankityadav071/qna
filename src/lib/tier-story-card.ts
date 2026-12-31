@@ -94,7 +94,7 @@ export async function renderTierListBlob({
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: Boolean(theme.isTransparent) });
   if (!ctx) throw new Error("Canvas unavailable.");
 
   // Full vibrant theme gradient backdrop (or true transparent PNG sticker)

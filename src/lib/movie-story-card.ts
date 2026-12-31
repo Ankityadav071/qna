@@ -177,7 +177,7 @@ export async function renderMovieBattleBlob({
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: Boolean(theme.isTransparent) });
   if (!ctx) throw new Error("Canvas unavailable.");
 
   // Backdrop gradient (or true transparent PNG sticker background)
