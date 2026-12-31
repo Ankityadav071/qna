@@ -18,9 +18,7 @@ import {
   type StoryThemeId,
 } from "@/lib/story-card";
 import {
-  blobToShareFile,
-  copyImageToClipboard,
-  shareStoryFileSync,
+  shareStoryPngSync,
   triggerBlobDownload,
 } from "@/lib/story-share";
 
@@ -67,9 +65,7 @@ export function MovieStoryCardModal({
   const [showVotes, setShowVotes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [savedBlob, setSavedBlob] = useState<Blob | null>(null);
-  const [showIgHelper, setShowIgHelper] = useState(false);
-  const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
+  const preparedRef = useRef<{ key: string; rawBlob: Blob } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -82,7 +78,6 @@ export function MovieStoryCardModal({
   }, [open]);
 
   const activeThemeForEffect = getStoryTheme(theme);
-  const keepPngForShare = Boolean(activeThemeForEffect.isTransparent);
   const effectiveLayout: MovieStoryLayout =
     layoutOverride ??
     game?.defaultLayout ??
@@ -103,7 +98,6 @@ export function MovieStoryCardModal({
     let cancelled = false;
     const cat = getGameCategory(game.category);
     const opts = game.options.slice(0, 12);
-    const outName = `movie-${effectiveLayout}-${game.slug}.png`;
     const timer = window.setTimeout(async () => {
       try {
         const rawBlob = await renderMovieBattleBlob({
@@ -120,10 +114,8 @@ export function MovieStoryCardModal({
           theme,
           showVotes,
         });
-        if (cancelled) return;
-        const file = await blobToShareFile(rawBlob, outName, keepPngForShare);
         if (!cancelled) {
-          preparedRef.current = { key: movieRenderKey, file, rawBlob };
+          preparedRef.current = { key: movieRenderKey, rawBlob };
         }
       } catch {
         // Fallback renders on demand
@@ -133,7 +125,7 @@ export function MovieStoryCardModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, game, username, effectiveLayout, theme, showVotes, keepPngForShare, movieRenderKey]);
+  }, [open, game, username, effectiveLayout, theme, showVotes, movieRenderKey]);
 
   if (!game) return null;
 
@@ -213,12 +205,10 @@ export function MovieStoryCardModal({
       const cached = preparedRef.current;
       const rawBlob = cached?.key === movieRenderKey ? cached.rawBlob : await buildBlob();
       triggerBlobDownload(rawBlob, filename);
-      setSavedBlob(rawBlob);
-      setShowIgHelper(true);
       setFeedback(
         activeTheme.isTransparent
-          ? "Transparent PNG saved!"
-          : "Saved to Gallery/Downloads!"
+          ? "Transparent PNG downloaded!"
+          : "Story PNG downloaded!"
       );
       onExported?.();
     } catch {
@@ -228,46 +218,19 @@ export function MovieStoryCardModal({
     }
   }
 
-  async function handleCopyImage() {
-    setBusy(true);
-    setFeedback("");
-    try {
-      const cached = preparedRef.current;
-      const rawBlob = cached?.key === movieRenderKey ? cached.rawBlob : await buildBlob();
-      setSavedBlob(rawBlob);
-      const copied = await copyImageToClipboard(rawBlob);
-      if (copied) {
-        setShowIgHelper(true);
-        setFeedback("Image copied! Open Instagram Story & tap Paste.");
-      } else {
-        triggerBlobDownload(rawBlob, filename);
-        setShowIgHelper(true);
-        setFeedback("Copy unavailable here—saved to Gallery instead!");
-      }
-      onExported?.();
-    } catch {
-      setFeedback("Could not copy image in this browser.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleShare() {
     setFeedback("");
     const cached = preparedRef.current;
     if (cached && cached.key === movieRenderKey) {
-      setSavedBlob(cached.rawBlob);
-      const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
+      const outcome = await shareStoryPngSync(cached.rawBlob, filename, game!.title);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable here—PNG downloaded instead.");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
       return;
     }
@@ -275,23 +238,19 @@ export function MovieStoryCardModal({
     setBusy(true);
     try {
       const rawBlob = await buildBlob();
-      const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
-      preparedRef.current = { key: movieRenderKey, file, rawBlob };
-      setSavedBlob(rawBlob);
-      const outcome = await shareStoryFileSync(file, rawBlob);
+      preparedRef.current = { key: movieRenderKey, rawBlob };
+      const outcome = await shareStoryPngSync(rawBlob, filename, game!.title);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable here—PNG downloaded instead.");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
     } catch {
-      setFeedback("Sharing unavailable here—tap Save for Instagram Story instead.");
+      setFeedback("Sharing unavailable here—tap Download PNG instead.");
     } finally {
       setBusy(false);
     }
@@ -805,9 +764,8 @@ export function MovieStoryCardModal({
             canTryShare={canTryShare}
             isTransparent={Boolean(activeTheme.isTransparent)}
             copyLinkLabel="Copy vote link"
-            onDownload={handleDownload}
-            onCopyImage={handleCopyImage}
             onShare={handleShare}
+            onDownload={handleDownload}
             onCopyLink={
               game
                 ? async () => {
@@ -821,8 +779,6 @@ export function MovieStoryCardModal({
                   }
                 : undefined
             }
-            renderedBlob={savedBlob}
-            showInstagramHelper={showIgHelper}
             feedback={feedback}
           />
           </div>

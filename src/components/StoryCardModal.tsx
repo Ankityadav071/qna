@@ -11,9 +11,7 @@ import {
   type StoryThemeId,
 } from "@/lib/story-card";
 import {
-  blobToShareFile,
-  copyImageToClipboard,
-  shareStoryFileSync,
+  shareStoryPngSync,
   triggerBlobDownload,
 } from "@/lib/story-share";
 
@@ -76,9 +74,7 @@ export function StoryCardModal({
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [savedBlob, setSavedBlob] = useState<Blob | null>(null);
-  const [showIgHelper, setShowIgHelper] = useState(false);
-  const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
+  const preparedRef = useRef<{ key: string; rawBlob: Blob } | null>(null);
 
   const editableQuestion = questionOverride ?? (questionText || "");
 
@@ -103,7 +99,6 @@ export function StoryCardModal({
 
   const activeTheme = getStoryTheme(theme);
   const isDarkTheme = activeTheme.isDark;
-  const keepPngForShare = Boolean(activeTheme.isTransparent);
   const activeReply = kind === "reply" && includeReplyBox ? replyText.trim() : "";
   const shownQuestion = kind === "reply" ? editableQuestion.trim() : "";
 
@@ -111,6 +106,7 @@ export function StoryCardModal({
     kind === "share"
       ? `qna-story-${username}.png`
       : `qna-reply-${username}.png`;
+  const shareTitle = kind === "share" ? "My story card" : "Story reply";
 
   const renderKey = [
     kind,
@@ -127,8 +123,8 @@ export function StoryCardModal({
     cardScale.toFixed(2),
   ].join("|");
 
-  // Pre-render the share File so tapping "Share to Story" calls navigator.share()
-  // synchronously inside the user gesture (critical for Android Instagram & iOS Safari).
+  // Pre-render the PNG blob so tapping "Share to Story" calls navigator.share()
+  // synchronously inside the user gesture.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -148,10 +144,8 @@ export function StoryCardModal({
           posY,
           cardScale,
         });
-        if (cancelled) return;
-        const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
         if (!cancelled) {
-          preparedRef.current = { key: renderKey, file, rawBlob };
+          preparedRef.current = { key: renderKey, rawBlob };
         }
       } catch {
         // Fallback renders on demand if pre-render fails
@@ -176,8 +170,6 @@ export function StoryCardModal({
     posX,
     posY,
     cardScale,
-    filename,
-    keepPngForShare,
   ]);
 
   function handleBgFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -245,12 +237,10 @@ export function StoryCardModal({
       const cached = preparedRef.current;
       const rawBlob = cached?.key === renderKey ? cached.rawBlob : await buildBlob();
       triggerBlobDownload(rawBlob, filename);
-      setSavedBlob(rawBlob);
-      setShowIgHelper(true);
       setFeedback(
         activeTheme.isTransparent
-          ? "Transparent PNG saved!"
-          : "Saved to Gallery/Downloads!"
+          ? "Transparent PNG downloaded!"
+          : "PNG downloaded!"
       );
       onExported?.();
     } catch {
@@ -260,46 +250,19 @@ export function StoryCardModal({
     }
   }
 
-  async function handleCopyImage() {
-    setBusy(true);
-    setFeedback("");
-    try {
-      const cached = preparedRef.current;
-      const rawBlob = cached?.key === renderKey ? cached.rawBlob : await buildBlob();
-      setSavedBlob(rawBlob);
-      const copied = await copyImageToClipboard(rawBlob);
-      if (copied) {
-        setShowIgHelper(true);
-        setFeedback("Image copied! Open Instagram Story & tap Paste.");
-      } else {
-        triggerBlobDownload(rawBlob, filename);
-        setShowIgHelper(true);
-        setFeedback("Copy unavailable here—saved to Gallery instead!");
-      }
-      onExported?.();
-    } catch {
-      setFeedback("Could not copy image in this browser.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleShare() {
     setFeedback("");
     const cached = preparedRef.current;
     if (cached && cached.key === renderKey) {
-      setSavedBlob(cached.rawBlob);
-      const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
+      const outcome = await shareStoryPngSync(cached.rawBlob, filename, shareTitle);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable here—PNG downloaded instead.");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
       return;
     }
@@ -307,23 +270,19 @@ export function StoryCardModal({
     setBusy(true);
     try {
       const rawBlob = await buildBlob();
-      const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
-      preparedRef.current = { key: renderKey, file, rawBlob };
-      setSavedBlob(rawBlob);
-      const outcome = await shareStoryFileSync(file, rawBlob);
+      preparedRef.current = { key: renderKey, rawBlob };
+      const outcome = await shareStoryPngSync(rawBlob, filename, shareTitle);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
         onExported?.();
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable here—PNG downloaded instead.");
         onExported?.();
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
     } catch {
-      setFeedback("Sharing unavailable here—tap Save for Instagram Story instead.");
+      setFeedback("Sharing unavailable here—tap Download PNG instead.");
     } finally {
       setBusy(false);
     }
@@ -680,9 +639,8 @@ export function StoryCardModal({
             canTryShare={canTryShare}
             isTransparent={Boolean(activeTheme.isTransparent)}
             copyLinkLabel="Copy link"
-            onDownload={handleDownload}
-            onCopyImage={handleCopyImage}
             onShare={handleShare}
+            onDownload={handleDownload}
             onCopyLink={
               shareUrl
                 ? async () => {
@@ -695,8 +653,6 @@ export function StoryCardModal({
                   }
                 : undefined
             }
-            renderedBlob={savedBlob}
-            showInstagramHelper={showIgHelper}
             feedback={feedback}
           />
           </div>

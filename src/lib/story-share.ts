@@ -1,70 +1,11 @@
 /**
- * Shared mobile-reliable Story export, Copy Image, & Web Share helper.
- *
- * Why Instagram Web Share sometimes opens blank on Android:
- * Chrome's `navigator.share({ files })` shares a temporary FileProvider URI.
- * Several Android Instagram builds open Stories from that intent without
- * reading the image URI. Providing 1-tap **Save image → Open Instagram**
- * (plus **Copy image** for pasting directly in Story and a long-pressable
- * rendered `<img>`) gives creators a 100% reliable path on every phone.
+ * Direct 1-tap Story share helper matching QNA's original working Web Share flow:
+ * - Always shares a crisp `image/png` File (no JPEG re-encoding).
+ * - Pre-renders the PNG Blob in the background so `navigator.share()` fires
+ *   synchronously inside the tap gesture without losing transient activation.
+ * - Sends `{ files: [file], title }` (and falls back to `{ files: [file] }` if
+ *   a browser rejects `title` alongside `files`).
  */
-
-export async function blobToShareFile(
-  blob: Blob,
-  baseFilename: string,
-  keepPng: boolean
-): Promise<File> {
-  const stem = baseFilename.replace(/\.(png|jpe?g|webp)$/i, "");
-
-  if (keepPng) {
-    return new File([blob], `${stem}.png`, {
-      type: "image/png",
-      lastModified: Date.now(),
-    });
-  }
-
-  try {
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("Image decode failed"));
-        el.src = objectUrl;
-      });
-
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth || 1080;
-      canvas.height = img.naturalHeight || 1920;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas unavailable");
-
-      ctx.fillStyle = "#181126";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-      const jpegBlob = await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92);
-      });
-
-      if (jpegBlob && jpegBlob.size > 0) {
-        return new File([jpegBlob], `${stem}.jpg`, {
-          type: "image/jpeg",
-          lastModified: Date.now(),
-        });
-      }
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    // Fall back to original PNG blob if JPEG transcoding fails
-  }
-
-  return new File([blob], `${stem}.png`, {
-    type: "image/png",
-    lastModified: Date.now(),
-  });
-}
 
 export function isLikelyInAppBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -99,49 +40,26 @@ export function triggerBlobDownload(blob: Blob | File, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export async function copyImageToClipboard(pngBlob: Blob): Promise<boolean> {
-  if (
-    typeof navigator === "undefined" ||
-    !navigator.clipboard ||
-    typeof navigator.clipboard.write !== "function" ||
-    typeof ClipboardItem === "undefined"
-  ) {
-    return false;
-  }
-  try {
-    await navigator.clipboard.write([
-      new ClipboardItem({ "image/png": pngBlob }),
-    ]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export type ShareOutcome =
   | { status: "shared" }
   | { status: "aborted" }
   | { status: "retry_ready" }
-  | { status: "downloaded" }
-  | { status: "error"; message: string };
+  | { status: "downloaded" };
 
 /**
- * Calls `navigator.share({ files: [freshFile] })` immediately without awaiting
- * anything beforehand. Always clones a fresh File instance with a current
- * timestamp so Chromium doesn't pass a stale backing handle on repeat shares.
+ * Calls `navigator.share({ files: [file], title })` synchronously with zero
+ * awaits before the call, using a fresh `image/png` File from the rendered blob.
  */
-export async function shareStoryFileSync(
-  file: File,
-  fallbackDownloadBlob?: Blob
+export async function shareStoryPngSync(
+  pngBlob: Blob,
+  filename: string,
+  title: string
 ): Promise<ShareOutcome> {
-  const freshFile = new File([file], file.name, {
-    type: file.type || "image/jpeg",
-    lastModified: Date.now(),
-  });
+  const file = new File([pngBlob], filename, { type: "image/png" });
 
-  if (canShareFile(freshFile)) {
+  if (canShareFile(file)) {
     try {
-      await navigator.share({ files: [freshFile] });
+      await navigator.share({ files: [file], title });
       return { status: "shared" };
     } catch (err) {
       const name = (err as { name?: string })?.name;
@@ -151,9 +69,24 @@ export async function shareStoryFileSync(
       if (name === "NotAllowedError") {
         return { status: "retry_ready" };
       }
+      // Retry once without `title` if the browser rejected title + files together.
+      if (name === "TypeError") {
+        try {
+          await navigator.share({ files: [file] });
+          return { status: "shared" };
+        } catch (retryErr) {
+          const retryName = (retryErr as { name?: string })?.name;
+          if (retryName === "AbortError") {
+            return { status: "aborted" };
+          }
+          if (retryName === "NotAllowedError") {
+            return { status: "retry_ready" };
+          }
+        }
+      }
     }
   }
 
-  triggerBlobDownload(fallbackDownloadBlob ?? freshFile, freshFile.name);
+  triggerBlobDownload(pngBlob, filename);
   return { status: "downloaded" };
 }

@@ -12,9 +12,7 @@ import {
 import { isRankingList, type TierRow } from "@/lib/tier-list";
 import { renderTierListBlob } from "@/lib/tier-story-card";
 import {
-  blobToShareFile,
-  copyImageToClipboard,
-  shareStoryFileSync,
+  shareStoryPngSync,
   triggerBlobDownload,
 } from "@/lib/story-share";
 
@@ -45,9 +43,7 @@ export function TierStoryCardModal({
   const [theme, setTheme] = useState<StoryThemeId>(initialTheme);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [savedBlob, setSavedBlob] = useState<Blob | null>(null);
-  const [showIgHelper, setShowIgHelper] = useState(false);
-  const preparedRef = useRef<{ key: string; file: File; rawBlob: Blob } | null>(null);
+  const preparedRef = useRef<{ key: string; rawBlob: Blob } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -63,7 +59,6 @@ export function TierStoryCardModal({
   const rankingMode = isRankingList(tiers);
   const activeTheme = getStoryTheme(theme);
   const isDark = activeTheme.isDark;
-  const keepPngForShare = Boolean(activeTheme.isTransparent);
   const filename = rankingMode
     ? `ranking-${username}.png`
     : `tier-list-${username}.png`;
@@ -83,10 +78,8 @@ export function TierStoryCardModal({
           tiers,
           theme,
         });
-        if (cancelled) return;
-        const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
         if (!cancelled) {
-          preparedRef.current = { key: renderKey, file, rawBlob };
+          preparedRef.current = { key: renderKey, rawBlob };
         }
       } catch {
         // Fallback renders on demand
@@ -96,7 +89,7 @@ export function TierStoryCardModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, renderKey, username, title, subtitle, tiers, theme, filename, keepPngForShare]);
+  }, [open, renderKey, username, title, subtitle, tiers, theme]);
 
   function pickTheme(id: StoryThemeId) {
     setTheme(id);
@@ -113,41 +106,13 @@ export function TierStoryCardModal({
           ? cached.rawBlob
           : await renderTierListBlob({ username, title, subtitle, tiers, theme });
       triggerBlobDownload(rawBlob, filename);
-      setSavedBlob(rawBlob);
-      setShowIgHelper(true);
       setFeedback(
         activeTheme.isTransparent
-          ? "Transparent PNG saved!"
-          : "Saved to Gallery/Downloads!"
+          ? "Transparent PNG downloaded!"
+          : "PNG downloaded!"
       );
     } catch {
       setFeedback("Could not export image.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCopyImage() {
-    setBusy(true);
-    setFeedback("");
-    try {
-      const cached = preparedRef.current;
-      const rawBlob =
-        cached?.key === renderKey
-          ? cached.rawBlob
-          : await renderTierListBlob({ username, title, subtitle, tiers, theme });
-      setSavedBlob(rawBlob);
-      const copied = await copyImageToClipboard(rawBlob);
-      if (copied) {
-        setShowIgHelper(true);
-        setFeedback("Image copied! Open Instagram Story & tap Paste.");
-      } else {
-        triggerBlobDownload(rawBlob, filename);
-        setShowIgHelper(true);
-        setFeedback("Copy unavailable here—saved to Gallery instead!");
-      }
-    } catch {
-      setFeedback("Could not copy image in this browser.");
     } finally {
       setBusy(false);
     }
@@ -157,16 +122,13 @@ export function TierStoryCardModal({
     setFeedback("");
     const cached = preparedRef.current;
     if (cached && cached.key === renderKey) {
-      setSavedBlob(cached.rawBlob);
-      const outcome = await shareStoryFileSync(cached.file, cached.rawBlob);
+      const outcome = await shareStoryPngSync(cached.rawBlob, filename, title);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable—PNG downloaded instead.");
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
       return;
     }
@@ -180,21 +142,17 @@ export function TierStoryCardModal({
         tiers,
         theme,
       });
-      const file = await blobToShareFile(rawBlob, filename, keepPngForShare);
-      preparedRef.current = { key: renderKey, file, rawBlob };
-      setSavedBlob(rawBlob);
-      const outcome = await shareStoryFileSync(file, rawBlob);
+      preparedRef.current = { key: renderKey, rawBlob };
+      const outcome = await shareStoryPngSync(rawBlob, filename, title);
       if (outcome.status === "shared") {
-        setShowIgHelper(true);
-        setFeedback("If Instagram opened without the card, tap Save or Copy image above.");
+        setFeedback("Shared!");
       } else if (outcome.status === "downloaded") {
-        setShowIgHelper(true);
-        setFeedback("Direct share isn’t supported here—saved image instead!");
+        setFeedback("Sharing unavailable—PNG downloaded instead.");
       } else if (outcome.status === "retry_ready") {
-        setFeedback("Card ready! Tap Share sheet again.");
+        setFeedback("Ready! Tap Share to Story again.");
       }
     } catch {
-      setFeedback("Sharing unavailable—tap Save for Instagram Story instead.");
+      setFeedback("Sharing unavailable—tap Download PNG instead.");
     } finally {
       setBusy(false);
     }
@@ -361,14 +319,11 @@ export function TierStoryCardModal({
             canTryShare={canTryShare}
             isTransparent={Boolean(activeTheme.isTransparent)}
             downloadLabel={
-              rankingMode
-                ? "Save Ranking for IG Story"
-                : "Save Tier List for IG Story"
+              rankingMode ? "Download Ranking PNG" : "Download Tier List PNG"
             }
             copyLinkLabel="Copy share link"
-            onDownload={handleDownload}
-            onCopyImage={handleCopyImage}
             onShare={handleShare}
+            onDownload={handleDownload}
             onCopyLink={
               shareUrl
                 ? async () => {
@@ -381,8 +336,6 @@ export function TierStoryCardModal({
                   }
                 : undefined
             }
-            renderedBlob={savedBlob}
-            showInstagramHelper={showIgHelper}
             feedback={feedback}
           />
           </div>
