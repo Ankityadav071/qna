@@ -32,6 +32,7 @@ async function SettingsLoader() {
     supabase
       .from("messages")
       .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
       .eq("hidden", false)
       .eq("read", false),
   ]);

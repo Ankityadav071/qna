@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
@@ -7,10 +8,13 @@ import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { FieldInput } from "@/components/Field";
 import { LinkPendingLabel } from "@/components/LinkPendingLabel";
-import {
-  MovieStoryCardModal,
-  type MovieStoryGameData,
-} from "@/components/MovieStoryCardModal";
+import type { MovieStoryGameData } from "@/components/MovieStoryCardModal";
+
+const MovieStoryCardModal = dynamic(
+  () =>
+    import("@/components/MovieStoryCardModal").then((m) => m.MovieStoryCardModal),
+  { ssr: false }
+);
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
   formatCountdown,
@@ -1724,13 +1728,15 @@ export function MovieGamesHub({
         </ul>
       )) : null}
 
-      <MovieStoryCardModal
-        open={storyGame !== null}
-        username={username}
-        game={storyGame}
-        onClose={() => setStoryGame(null)}
-        onExported={() => setStatus("Story card ready for Instagram!")}
-      />
+      {storyGame ? (
+        <MovieStoryCardModal
+          open
+          username={username}
+          game={storyGame}
+          onClose={() => setStoryGame(null)}
+          onExported={() => setStatus("Story card ready for Instagram!")}
+        />
+      ) : null}
     </div>
   );
 }

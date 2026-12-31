@@ -43,6 +43,7 @@ async function InboxLoader() {
     supabase
       .from("messages")
       .select("id, text, read, created_at, question_id, question_text")
+      .eq("user_id", userId)
       .eq("hidden", false)
       .order("created_at", { ascending: false })
       .limit(150),

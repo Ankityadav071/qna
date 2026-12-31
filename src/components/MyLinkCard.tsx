@@ -1,18 +1,25 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { LinkPendingLabel } from "@/components/LinkPendingLabel";
-import {
-  MovieStoryCardModal,
-  type MovieStoryGameData,
-} from "@/components/MovieStoryCardModal";
+import type { MovieStoryGameData } from "@/components/MovieStoryCardModal";
 import { PromptBadge } from "@/components/PromptBadge";
 import { PromptPicker } from "@/components/PromptPicker";
-import { StoryCardModal } from "@/components/StoryCardModal";
+
+const StoryCardModal = dynamic(
+  () => import("@/components/StoryCardModal").then((m) => m.StoryCardModal),
+  { ssr: false }
+);
+const MovieStoryCardModal = dynamic(
+  () =>
+    import("@/components/MovieStoryCardModal").then((m) => m.MovieStoryCardModal),
+  { ssr: false }
+);
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
   formatCountdown,
@@ -1046,24 +1053,28 @@ export function MyLinkCard({
         </Card>
       ) : null}
 
-      <StoryCardModal
-        open={storyTarget !== null}
-        kind="share"
-        username={username}
-        text={storyTarget?.text || initialPrompt}
-        promptIcon={storyTarget?.icon || draftIcon}
-        promptImageUrl={storyTarget?.imageUrl ?? draftImageUrl}
-        shareUrl={storyTarget?.shareUrl}
-        heading={storyTarget?.heading}
-        onClose={() => setStoryTarget(null)}
-      />
+      {storyTarget ? (
+        <StoryCardModal
+          open
+          kind="share"
+          username={username}
+          text={storyTarget.text || initialPrompt}
+          promptIcon={storyTarget.icon || draftIcon}
+          promptImageUrl={storyTarget.imageUrl ?? draftImageUrl}
+          shareUrl={storyTarget.shareUrl}
+          heading={storyTarget.heading}
+          onClose={() => setStoryTarget(null)}
+        />
+      ) : null}
 
-      <MovieStoryCardModal
-        open={storyGame !== null}
-        username={username}
-        game={storyGame}
-        onClose={() => setStoryGame(null)}
-      />
+      {storyGame ? (
+        <MovieStoryCardModal
+          open
+          username={username}
+          game={storyGame}
+          onClose={() => setStoryGame(null)}
+        />
+      ) : null}
     </div>
   );
 }

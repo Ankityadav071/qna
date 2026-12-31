@@ -50,6 +50,7 @@ async function MyLinkLoader() {
     supabase
       .from("messages")
       .select("question_id, read")
+      .eq("user_id", userId)
       .eq("hidden", false)
       .limit(500),
     supabase

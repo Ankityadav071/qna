@@ -1,15 +1,22 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
-import {
-  MovieStoryCardModal,
-  type MovieStoryGameData,
-} from "@/components/MovieStoryCardModal";
-import { StoryCardModal } from "@/components/StoryCardModal";
+import type { MovieStoryGameData } from "@/components/MovieStoryCardModal";
+
+const StoryCardModal = dynamic(
+  () => import("@/components/StoryCardModal").then((m) => m.StoryCardModal),
+  { ssr: false }
+);
+const MovieStoryCardModal = dynamic(
+  () =>
+    import("@/components/MovieStoryCardModal").then((m) => m.MovieStoryCardModal),
+  { ssr: false }
+);
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import {
   formatCountdown,
@@ -256,6 +263,7 @@ export function InboxList({
         supabase
           .from("messages")
           .select("id, text, read, created_at, question_id, question_text")
+          .eq("user_id", userId)
           .eq("hidden", false)
           .order("created_at", { ascending: false })
           .limit(150),
@@ -967,22 +975,26 @@ export function InboxList({
         ) : null}
       </dialog>
 
-      <StoryCardModal
-        open={storyMessage !== null}
-        kind="reply"
-        username={username}
-        text={storyMessage?.text || ""}
-        questionText={(storyMessage?.question_text || defaultQuestion).trim()}
-        onClose={() => setStoryMessage(null)}
-        onExported={handleStoryExported}
-      />
+      {storyMessage ? (
+        <StoryCardModal
+          open
+          kind="reply"
+          username={username}
+          text={storyMessage.text}
+          questionText={(storyMessage.question_text || defaultQuestion).trim()}
+          onClose={() => setStoryMessage(null)}
+          onExported={handleStoryExported}
+        />
+      ) : null}
 
-      <MovieStoryCardModal
-        open={storyPoll !== null}
-        username={username}
-        game={storyPoll}
-        onClose={() => setStoryPoll(null)}
-      />
+      {storyPoll ? (
+        <MovieStoryCardModal
+          open
+          username={username}
+          game={storyPoll}
+          onClose={() => setStoryPoll(null)}
+        />
+      ) : null}
     </div>
   );
 }

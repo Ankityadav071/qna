@@ -57,7 +57,15 @@ export async function GET(request: Request) {
             : null,
       }));
 
-    return NextResponse.json({ ok: true, configured: true, results });
+    return NextResponse.json(
+      { ok: true, configured: true, results },
+      {
+        headers: {
+          "Cache-Control":
+            "public, max-age=300, s-maxage=600, stale-while-revalidate=3600",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { ok: false, configured: true, error: "Could not reach TMDB right now." },

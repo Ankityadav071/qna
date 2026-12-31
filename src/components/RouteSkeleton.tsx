@@ -18,7 +18,7 @@ export function RouteSkeleton({ active, rows = 3 }: RouteSkeletonProps) {
 
       <main className="flex flex-1 flex-col gap-4 pb-2" aria-busy="true" aria-label="Loading page">
         {active ? <AppTabs active={active} /> : null}
-        <Card padding="lg" className="flex flex-col gap-3">
+        <Card padding="lg" className="flex flex-col gap-3 motion-safe:animate-pulse">
           <div className="h-4 w-28 rounded-full bg-surface-soft" />
           <div className="h-7 w-3/4 rounded-xl bg-surface-soft" />
           <div className="h-4 w-full rounded-full bg-surface-soft" />

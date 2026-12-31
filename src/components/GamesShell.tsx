@@ -1,11 +1,26 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
+import { Card } from "@/components/Card";
 import {
   MovieGamesHub,
   type OwnedMovieGame,
 } from "@/components/MovieGamesHub";
-import { PartyGamesDeck } from "@/components/PartyGamesDeck";
+
+const PartyGamesDeck = dynamic(
+  () => import("@/components/PartyGamesDeck").then((m) => m.PartyGamesDeck),
+  {
+    ssr: false,
+    loading: () => (
+      <Card padding="lg" className="flex flex-col gap-3">
+        <div className="h-5 w-1/2 rounded-xl bg-surface-soft" />
+        <div className="h-28 w-full rounded-2xl bg-surface-soft" />
+        <div className="h-12 w-full rounded-full bg-surface-soft" />
+      </Card>
+    ),
+  }
+);
 
 export function GamesShell({
   userId,

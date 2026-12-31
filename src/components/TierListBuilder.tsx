@@ -1,12 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, buttonClasses } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { LinkPendingLabel } from "@/components/LinkPendingLabel";
-import { TierStoryCardModal } from "@/components/TierStoryCardModal";
+
+const TierStoryCardModal = dynamic(
+  () =>
+    import("@/components/TierStoryCardModal").then((m) => m.TierStoryCardModal),
+  { ssr: false }
+);
 import { DEFAULT_SITE_URL } from "@/lib/brand";
 import { getPosterDisplayUrl, resizeMoviePoster } from "@/lib/movie-games";
 import { ThemePickerRow } from "@/components/ThemePickerRow";
@@ -1970,9 +1976,9 @@ export function TierListBuilder({
         ) : null}
       </dialog>
 
-      {activeList ? (
+      {activeList && storyOpen ? (
         <TierStoryCardModal
-          open={storyOpen}
+          open
           username={username}
           title={title}
           subtitle={subtitle}
