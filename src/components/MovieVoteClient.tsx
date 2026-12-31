@@ -73,6 +73,8 @@ export function MovieVoteClient({
   const [alreadyVoted, setAlreadyVoted] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sharingPick, setSharingPick] = useState(false);
+  const [pickNote, setPickNote] = useState("");
   const [error, setError] = useState("");
   const [countdownText, setCountdownText] = useState<string | null>(() =>
     formatCountdown(initialClosesAt)
@@ -178,6 +180,48 @@ export function MovieVoteClient({
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function handleSharePick() {
+    const picked = options.find((o) => o.id === votedOptionId);
+    if (!picked || sharingPick) return;
+    setSharingPick(true);
+    setPickNote("");
+    try {
+      const [{ renderVoterPickBlob }, { shareStoryPngSync }] = await Promise.all([
+        import("@/lib/voter-pick-card"),
+        import("@/lib/story-share"),
+      ]);
+      const pct =
+        totalVotes > 0 ? Math.round((picked.vote_count / totalVotes) * 100) : 0;
+      const blob = await renderVoterPickBlob({
+        pollTitle: title,
+        username,
+        pickedTitle: picked.title,
+        pickedYear: picked.year,
+        pickedPosterPath: picked.poster_path,
+        pickedCustomPosterUrl: picked.custom_poster_url,
+        pickedPercent: pct,
+        totalVotes,
+        isBattle,
+      });
+      const outcome = await shareStoryPngSync(
+        blob,
+        `my-pick-${slug}.png`,
+        `${picked.title} — ${title}`
+      );
+      if (outcome.status === "shared") {
+        setPickNote("Pick card shared!");
+      } else if (outcome.status === "downloaded") {
+        setPickNote("Pick card downloaded! Post it on your Story.");
+      } else if (outcome.status === "retry_ready") {
+        setPickNote("Card ready! Tap Share my pick again.");
+      }
+    } catch {
+      setPickNote("Could not generate pick card right now.");
+    } finally {
+      setSharingPick(false);
     }
   }
 
@@ -532,6 +576,33 @@ export function MovieVoteClient({
       ) : null}
 
       <div className="mt-5 flex flex-col gap-2">
+        {votedOptionId ? (
+          <button
+            type="button"
+            onClick={handleSharePick}
+            disabled={sharingPick}
+            className={buttonClasses({
+              variant: "primary",
+              size: "md",
+              fullWidth: true,
+            })}
+          >
+            {sharingPick
+              ? "Creating pick card…"
+              : isBattle
+              ? "Share my vote out card"
+              : "Share my pick to Story"}
+          </button>
+        ) : null}
+        {pickNote ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="animate-pop-badge text-center text-[0.8125rem] font-bold text-success"
+          >
+            {pickNote}
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={handleCopy}
@@ -546,7 +617,7 @@ export function MovieVoteClient({
         <Link
           href={`/${username}`}
           className={buttonClasses({
-            variant: "primary",
+            variant: votedOptionId ? "secondary" : "primary",
             size: "md",
             fullWidth: true,
           })}

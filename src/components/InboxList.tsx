@@ -110,15 +110,19 @@ interface InboxListProps {
   userId: string;
   defaultQuestion?: string;
   initialMessages: InboxMessage[];
+  initialHasMore?: boolean;
   allQuestions?: InboxQuestionRef[];
   initialPolls?: InboxPollReport[];
 }
+
+const INBOX_PAGE_SIZE = 40;
 
 export function InboxList({
   username,
   userId,
   defaultQuestion = "Ask me anything!",
   initialMessages,
+  initialHasMore = false,
   allQuestions = [],
   initialPolls = [],
 }: InboxListProps) {
@@ -131,9 +135,14 @@ export function InboxList({
 
   const [tab, setTab] = useState<"qa" | "polls">("qa");
   const [messages, setMessages] = useState<InboxMessage[]>(initialMessages);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
+  const [liveNewCount, setLiveNewCount] = useState(0);
   const [polls, setPolls] = useState<InboxPollReport[]>(initialPolls);
   const [answerFilter, setAnswerFilter] = useState<"all" | "unanswered" | "answered">("all");
   const [selectedQuestion, setSelectedQuestion] = useState<string>("__all__");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [refreshing, setRefreshing] = useState(false);
   const [statusNote, setStatusNote] = useState("");
@@ -156,6 +165,30 @@ export function InboxList({
       dialog.close();
     }
   }, [dialogAction]);
+
+  // Listen for new anonymous replies in real time (owner-scoped via RLS).
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`inbox-messages-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          setLiveNewCount((n) => n + 1);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [userId]);
 
   // Include ALL live questions (even with 0 replies yet) + any historical question labels
   const questionGroups = useMemo(() => {
@@ -198,16 +231,24 @@ export function InboxList({
   const answeredCount = messages.length - unansweredCount;
 
   const visibleMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return messages.filter((m) => {
       if (answerFilter === "unanswered" && m.read) return false;
       if (answerFilter === "answered" && !m.read) return false;
-      if (selectedQuestion !== "__all__") {
-        const label = (m.question_text || defaultQuestion).trim();
-        if (label !== selectedQuestion) return false;
+      const label = (m.question_text || defaultQuestion).trim();
+      if (selectedQuestion !== "__all__" && label !== selectedQuestion) {
+        return false;
+      }
+      if (
+        q &&
+        !m.text.toLowerCase().includes(q) &&
+        !label.toLowerCase().includes(q)
+      ) {
+        return false;
       }
       return true;
     });
-  }, [messages, answerFilter, selectedQuestion, defaultQuestion]);
+  }, [messages, answerFilter, selectedQuestion, searchQuery, defaultQuestion]);
 
   const totalPollVotes = useMemo(
     () =>
@@ -266,7 +307,7 @@ export function InboxList({
           .eq("user_id", userId)
           .eq("hidden", false)
           .order("created_at", { ascending: false })
-          .limit(150),
+          .limit(INBOX_PAGE_SIZE + 1),
         supabase
           .from("movie_games")
           .select(
@@ -287,7 +328,10 @@ export function InboxList({
         );
         return;
       }
-      setMessages(msgs || []);
+      const raw = msgs || [];
+      setHasMore(raw.length > INBOX_PAGE_SIZE);
+      setMessages(raw.length > INBOX_PAGE_SIZE ? raw.slice(0, INBOX_PAGE_SIZE) : raw);
+      setLiveNewCount(0);
       if (gamesData) {
         setPolls(
           gamesData.map((g) => ({
@@ -315,6 +359,67 @@ export function InboxList({
       router.refresh();
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function handleLoadMore() {
+    const oldest = messages[messages.length - 1];
+    if (!oldest || loadingMore) return;
+    setLoadingMore(true);
+    setErrorNote("");
+    try {
+      const supabase = createClient();
+      const { data: older, error } = await supabase
+        .from("messages")
+        .select("id, text, read, created_at, question_id, question_text")
+        .eq("user_id", userId)
+        .eq("hidden", false)
+        .lt("created_at", oldest.created_at)
+        .order("created_at", { ascending: false })
+        .limit(INBOX_PAGE_SIZE + 1);
+
+      if (error) {
+        console.error("[inbox] load older error:", error.code, error.message);
+        setErrorNote("Could not load older replies right now.");
+        return;
+      }
+      const raw = older || [];
+      setHasMore(raw.length > INBOX_PAGE_SIZE);
+      const batch = raw.length > INBOX_PAGE_SIZE ? raw.slice(0, INBOX_PAGE_SIZE) : raw;
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...batch.filter((m) => !seen.has(m.id))];
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function handleMarkAllAnswered() {
+    if (markingAll || unansweredCount === 0) return;
+    setMarkingAll(true);
+    setErrorNote("");
+    setStatusNote("");
+    const snapshot = messages;
+    setMessages((prev) => prev.map((m) => (m.read ? m : { ...m, read: true })));
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("messages")
+        .update({ read: true })
+        .eq("user_id", userId)
+        .eq("hidden", false)
+        .eq("read", false);
+      if (error) {
+        console.error("[inbox] mark all read error:", error.code, error.message);
+        setMessages(snapshot);
+        setErrorNote("Could not mark all replies as answered.");
+        return;
+      }
+      setStatusNote("All replies marked as answered ✓");
+      router.refresh();
+    } finally {
+      setMarkingAll(false);
     }
   }
 
@@ -497,10 +602,49 @@ export function InboxList({
           </button>
         </div>
 
+        {liveNewCount > 0 ? (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="animate-pop-badge press-tactile mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-violet-brand px-4 text-[0.8125rem] font-extrabold text-white shadow-sm hover:bg-violet-deep cursor-pointer"
+          >
+            <span className="h-2 w-2 rounded-full bg-amber-brand" aria-hidden="true" />
+            <span>
+              {liveNewCount === 1
+                ? "1 new reply · Tap to show"
+                : `${liveNewCount} new replies · Tap to show`}
+            </span>
+          </button>
+        ) : null}
+
         {tab === "qa" ? (
           <>
-            {/* Answered / Unanswered filter */}
-            <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by answer status">
+            {/* Search replies */}
+            {messages.length > 0 ? (
+              <div className="relative mt-3">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search replies or questions…"
+                  aria-label="Search replies or questions"
+                  className="w-full rounded-full border border-surface-border bg-surface-soft py-2 pr-9 pl-3.5 text-[0.875rem] font-medium text-ink-primary placeholder:text-ink-muted/80 focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="absolute inset-y-0 right-1 my-auto inline-flex h-8 w-8 items-center justify-center rounded-full text-[1rem] font-bold text-ink-secondary hover:bg-[#eee8f9] cursor-pointer"
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Answered / Unanswered filter + Mark all answered */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by answer status">
               {(
                 [
                   { id: "all", label: `All (${messages.length})` },
@@ -522,6 +666,16 @@ export function InboxList({
                   {f.label}
                 </button>
               ))}
+              {unansweredCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleMarkAllAnswered}
+                  disabled={markingAll}
+                  className="press-tactile ml-auto min-h-8 rounded-full border border-success/40 bg-success-bg px-2.5 text-[0.6875rem] font-extrabold text-success hover:bg-[#daf6f1] disabled:opacity-60 cursor-pointer"
+                >
+                  {markingAll ? "Marking…" : "Mark all answered"}
+                </button>
+              ) : null}
             </div>
 
             {/* ALL questions filter strip (includes 0-reply live questions!) */}
@@ -593,6 +747,8 @@ export function InboxList({
             <h2 className="text-[1.125rem] font-extrabold text-ink-primary">
               {messages.length === 0
                 ? "No replies yet"
+                : searchQuery.trim()
+                ? "No matching replies"
                 : selectedQuestion !== "__all__"
                 ? "No replies for this question yet"
                 : `No ${answerFilter} replies`}
@@ -614,8 +770,9 @@ export function InboxList({
             </div>
           </Card>
         ) : (
-          <ul className="flex flex-col gap-3.5" aria-label="Anonymous messages">
-            {visibleMessages.map((message) => {
+          <>
+            <ul className="flex flex-col gap-3.5" aria-label="Anonymous messages">
+              {visibleMessages.map((message) => {
               const qLabel = (message.question_text || defaultQuestion).trim();
               return (
                 <li key={message.id} className="animate-inbox-pop">
@@ -741,7 +898,20 @@ export function InboxList({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            {hasMore ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                fullWidth
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading older replies…" : "Load older replies"}
+              </Button>
+            ) : null}
+          </>
         )
       ) : (
         /* Polls, Battles & This-or-That Tracking Report */

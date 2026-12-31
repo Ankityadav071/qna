@@ -29,9 +29,12 @@ async function InboxLoader() {
     redirect("/signup?mode=login");
   }
 
+  const PAGE_SIZE = 40;
+
   const [
     { data: profile, error: profileErr },
     { data: messages, error: messagesErr },
+    { count: unreadTotalCount, error: unreadErr },
     { data: questions, error: questionsErr },
     { data: games, error: gamesErr },
   ] = await Promise.all([
@@ -46,7 +49,13 @@ async function InboxLoader() {
       .eq("user_id", userId)
       .eq("hidden", false)
       .order("created_at", { ascending: false })
-      .limit(150),
+      .limit(PAGE_SIZE + 1),
+    supabase
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .eq("hidden", false)
+      .eq("read", false),
     supabase
       .from("questions")
       .select("id, slug, text, is_active, is_primary")
@@ -84,6 +93,9 @@ async function InboxLoader() {
   if (messagesErr) {
     console.error("[inbox] failed to load messages:", messagesErr.code, messagesErr.message);
   }
+  if (unreadErr) {
+    console.error("[inbox] failed to load unread count:", unreadErr.code, unreadErr.message);
+  }
   if (questionsErr) {
     console.error("[inbox] failed to load questions:", questionsErr.code, questionsErr.message);
   }
@@ -103,7 +115,9 @@ async function InboxLoader() {
     );
   }
 
-  const safeMessages = messages || [];
+  const rawMessages = messages || [];
+  const hasMoreMessages = rawMessages.length > PAGE_SIZE;
+  const safeMessages = hasMoreMessages ? rawMessages.slice(0, PAGE_SIZE) : rawMessages;
   const safeQuestions: InboxQuestionRef[] = (questions || []).map((q) => ({
     id: q.id,
     slug: q.slug,
@@ -131,7 +145,7 @@ async function InboxLoader() {
       : [],
   }));
 
-  const unreadCount = safeMessages.filter((m) => !m.read).length;
+  const unreadCount = unreadTotalCount ?? safeMessages.filter((m) => !m.read).length;
 
   return (
     <>
@@ -141,6 +155,7 @@ async function InboxLoader() {
         userId={userId}
         defaultQuestion={profile.prompt}
         initialMessages={safeMessages}
+        initialHasMore={hasMoreMessages}
         allQuestions={safeQuestions}
         initialPolls={safePolls}
       />
